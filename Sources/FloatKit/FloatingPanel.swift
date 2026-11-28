@@ -41,6 +41,12 @@ public final class FloatingController {
     /// A borderless panel refuses keyboard focus unless told otherwise.
     private final class Window: NSPanel {
         override var canBecomeKey: Bool { true }
+
+        // The panel is almost never the key window, which would leave every control grey.
+        // AppKit asks these to decide how to draw them; answering yes colours them without
+        // taking the keyboard from the app in use. Private: if they go, controls are grey again.
+        @objc func _hasActiveAppearance() -> Bool { true }
+        @objc func _hasKeyAppearance() -> Bool { true }
     }
 
     /// Controls react to the first click even though the app is never frontmost.
@@ -62,7 +68,9 @@ public final class FloatingController {
         window.becomesKeyOnlyIfNeeded = true
         window.isOpaque = false
         window.backgroundColor = .clear
-        window.hasShadow = true
+        // No system shadow: it is cast by whatever is opaque enough inside, shows through the
+        // glass, and stays as it was after the contents change.
+        window.hasShadow = false
         // The glass is dark, so text and controls are drawn for a dark background.
         window.appearance = NSAppearance(named: .darkAqua)
         let host = Host(rootView: rootView)
@@ -88,6 +96,5 @@ public final class FloatingController {
         let new = CGRect(x: x, y: y, width: size.width, height: size.height)
         if new != old { window.setFrame(new, display: true) }
         BackgroundBlur.set(state.glass.blur, on: window)
-        window.invalidateShadow()
     }
 }
