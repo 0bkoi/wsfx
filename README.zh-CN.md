@@ -1,0 +1,110 @@
+# wsfx
+
+给 macOS 上的 [Rift](https://github.com/acsandmann/rift) 窗口管理器加上类似 Hyprland 的工作区效果。wsfx 和 Rift 并行运行，不替换它，也不需要关闭 SIP。
+
+[English](README.md)
+
+![切换工作区：窗口滑动，总览小地图跟随，壁纸平移](docs/demo.gif)
+
+## 提供什么
+
+把 Rift 的虚拟工作区看作一张网格（默认 5×5），在相邻工作区之间切换就像在上面移动镜头。
+
+- **整屏滑动**：两个工作区的窗口朝移动方向滑动，中间露出一段壁纸。时长、间距和贝塞尔曲线可调。
+- **连按跟得上**：滑动途中再按，镜头直接转向新目标。同一时间只叫 Rift 切换一次，来不及处理的按键只改变目的地，不排队。
+- **总览小地图**：每次工作区变化时弹出整张网格和窗口缩略图，撞到边界时晃一下。
+- **壁纸视差**：放大的壁纸随你在网格里的位置平移。
+- **调参面板**：置顶的半透明浮窗，可以单独开关各个效果、拖动曲线、查看最近几次切换的时间图。界面是英文的。
+
+滑动、小地图、视差可以分别关掉。
+
+![调参面板浮在上面，这一段关掉了小地图](docs/panel.gif)
+
+## 先说清楚
+
+- 滑动画面用的是窗口的**静态截图**（ScreenCaptureKit），这段时间里视频和动画是停住的。
+- 只有交给 `wsfx-switch` 的四个相邻方向快捷键有滑动。数字键直跳、点状态栏切换只更新小地图和壁纸。
+- 只处理**主显示器**，多显示器没有测过。
+- wsfx 不负责把窗口移到别的工作区，用 Rift 自己的命令。
+- 用到了 **SkyLight 私有接口**（读取窗口位置、面板模糊），macOS 更新后可能失效。
+- 只在一台机器上开发和测试过：Apple Silicon、macOS 15.7、Rift 0.8.5 的一个分支。只用到 `rift-cli query workspaces`、`execute workspace switch` 和 `subscribe`。
+
+## 安装
+
+需要 macOS 14 以上、Swift 5.9 以上（装 Xcode Command Line Tools 即可），以及通过 Homebrew 或 cargo 安装的 Rift 和 `rift-cli`。
+
+```sh
+git clone https://github.com/0bkoi/wsfx && cd wsfx
+./build-app.sh                                  # 编译全部程序，并给 wsfx-peek.app 签名
+ln -s "$PWD/wsfx" ~/.local/bin/wsfx             # 可选，放到任何在 PATH 里的目录
+./wsfx wallpaper ~/Pictures/你的壁纸.jpg
+./wsfx restart
+```
+
+首次启动后，在「系统设置 → 隐私与安全性」里给 wsfx-peek 开启**屏幕录制**权限，然后再执行一次 `./wsfx restart`。`build-app.sh` 用你的第一个 "Apple Development" 证书签名；没有证书时用临时签名，每次重新编译后系统可能要求重新授权。
+
+然后修改 `~/.config/rift/config.toml`（把 `/path/to/wsfx` 换成实际路径）：
+
+```toml
+[settings]
+# Rift 每次启动时重新拉起 wsfx
+run_on_start = ["/path/to/wsfx/wsfx restart"]
+
+[virtual_workspaces]
+default_workspace_count = 25   # 列数 × 行数
+
+[keys]
+"Meta + Ctrl + H" = { exec = ["/path/to/wsfx/.build/release/wsfx-switch", "left"] }
+"Meta + Ctrl + L" = { exec = ["/path/to/wsfx/.build/release/wsfx-switch", "right"] }
+"Meta + Ctrl + K" = { exec = ["/path/to/wsfx/.build/release/wsfx-switch", "up"] }
+"Meta + Ctrl + J" = { exec = ["/path/to/wsfx/.build/release/wsfx-switch", "down"] }
+```
+
+wsfx-peek 没有运行时，`wsfx-switch` 照样切换，只是没有效果。
+
+## 命令
+
+| 命令 | 作用 |
+|---|---|
+| `wsfx start` / `stop` / `restart` | 壁纸、小地图和滑动 |
+| `wsfx wallpaper <图片>` | 换壁纸（会记住） |
+| `wsfx panel` | 打开调参面板 |
+| `wsfx log` | 列出运行记录里最近的异常 |
+| `wsfx mark [说明]` | 看到闪烁时在记录里打个记号 |
+
+## 设置
+
+`~/.config/wsfx/peek.json`，标准 JSON。[config/peek.json](config/peek.json) 列出了所有键和默认值，要改哪项抄哪项。面板改的也是这个文件。下次切换生效，网格大小要 `wsfx restart`。
+
+| 键 | 默认 | 含义 |
+|---|---|---|
+| `gridColumns`、`gridRows` | 5、5 | 网格大小，Rift 的工作区按行排列 |
+| `slideEnabled`、`peekEnabled`、`parallaxEnabled` | 1 | 填 0 分别关掉三个效果 |
+| `windowSlideMs` | 260 | 滑动时长，80–800。填 0 改用整个桌面短距离淡出 |
+| `slideCurve` | `[0.45, 0, 0.25, 1]` | 三次贝塞尔控制点，写法同 CSS 和 Hyprland |
+| `slideGapPoints` | 96 | 工作区之间露出的壁纸宽度，0–800 |
+| `slideOuterGapPoints` | 10 | 滑动画面四周的留边，0–60，与 Rift 的外间距一致 |
+| `switchLeadMs` | 60 | 画面先动多久再让 Rift 切换，0–250 |
+| `startFromOldCapture` | 0 | 1：不等新截图。停顿后再切会快一些（测试机上约 0.1 秒），但新图到达时内容可能跳一下 |
+| `transitionMs`、`transitionDistance` | 160、96 | `windowSlideMs` 为 0 时的淡出效果；`transitionMs` 填 0 两种过渡都关 |
+| `speed`、`dampingRatio` | 1.45、0.78 | 小地图高亮框的弹簧 |
+| `edgeBumpPoints`、`edgeBumpMs`、`edgePeak` | 10、220、0.35 | 撞到网格边缘时的晃动 |
+| `panelOpacity`、`panelBlur` | 55、12 | 面板自己的外观 |
+| `recordWindowMoves` | 0 | 1：记录每次切换时真实窗口的移动，用来查闪烁 |
+
+## 结构
+
+| 程序 | 职责 |
+|---|---|
+| `wsfx-switch` | 快捷键运行的小程序，把方向交给 wsfx-peek |
+| `wsfx-peek` | 常驻：决定目标、播放滑动、显示小地图、叫 Rift 切换 |
+| `wsfx-wallpaper` | 桌面壁纸窗口和视差 |
+| `wsfx-panel` | 调参面板 |
+
+一次切换的过程：wsfx-peek 向 Rift 查当前位置，用当前工作区的画面盖住屏幕并开始滑动，再让 Rift 在下面切换，等真实窗口到位后撤掉画面。不依赖屏幕的判断逻辑在 `Sources/WSCore`，`swift test` 覆盖的是这部分。浮窗外壳 `Sources/FloatKit` 不依赖其他部分。
+
+运行记录在 `~/Library/Logs/wsfx.log`。
+
+## 许可证
+
+[MIT](LICENSE)

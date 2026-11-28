@@ -1,0 +1,110 @@
+# wsfx
+
+Hyprland-style workspace effects for the [Rift](https://github.com/acsandmann/rift) window manager on macOS. wsfx runs alongside Rift: it does not replace it, and SIP stays enabled.
+
+[中文说明](README.zh-CN.md)
+
+![Switching workspaces: the windows slide, the overview map follows, the wallpaper shifts](docs/demo.gif)
+
+## What you get
+
+Rift's virtual workspaces are treated as a grid (5×5 by default), and moving between neighbours looks like moving a camera over it.
+
+- **Workspace slide.** The windows of both workspaces slide in the direction you move, with a gap of wallpaper between them. The duration, gap and bezier curve are adjustable.
+- **Key presses that keep up.** Pressing again mid-slide turns the camera towards the new target. Rift is sent one switch at a time, and presses that outrun it only move the destination instead of queueing.
+- **Overview map.** A small map of the whole grid with window thumbnails appears on every workspace change, and nudges when you push past an edge.
+- **Parallax wallpaper.** An enlarged wallpaper shifts with your position on the grid.
+- **Settings panel.** A floating translucent panel to switch each effect on or off, drag the curve, and see a timing chart of recent switches.
+
+The slide, the map and the parallax can each be turned off.
+
+![The settings panel stays on top while the slide plays, here with the overview map turned off](docs/panel.gif)
+
+## What to expect
+
+- The slide draws **still images** of your windows (taken with ScreenCaptureKit), so video and animations pause for its duration.
+- The slide plays for the four neighbour bindings handled by `wsfx-switch`. Jumping to a workspace by number, or from a status bar, updates the map and wallpaper without a slide.
+- Only the **main display** is handled. Multiple displays are untested.
+- wsfx does not move windows between workspaces; use Rift's own commands for that.
+- It uses **private SkyLight calls** (window positions, panel blur), which a macOS update may break.
+- Developed and tested on one machine: macOS 15.7 on Apple Silicon, with a fork of Rift 0.8.5. Only `rift-cli query workspaces`, `execute workspace switch` and `subscribe` are used.
+
+## Install
+
+Requirements: macOS 14 or later, Swift 5.9 or later (the Xcode Command Line Tools are enough), and Rift with `rift-cli` installed by Homebrew or cargo.
+
+```sh
+git clone https://github.com/0bkoi/wsfx && cd wsfx
+./build-app.sh                                  # builds everything and signs wsfx-peek.app
+ln -s "$PWD/wsfx" ~/.local/bin/wsfx             # optional: any directory on your PATH
+./wsfx wallpaper ~/Pictures/your-wallpaper.jpg
+./wsfx restart
+```
+
+On first launch, allow **Screen Recording** for wsfx-peek in System Settings → Privacy & Security, then run `./wsfx restart` again. `build-app.sh` signs with your first "Apple Development" certificate; without one it signs ad hoc, and macOS may ask for the permission again after each rebuild.
+
+Then, in `~/.config/rift/config.toml` (replace `/path/to/wsfx`):
+
+```toml
+[settings]
+# Relaunch wsfx whenever Rift starts.
+run_on_start = ["/path/to/wsfx/wsfx restart"]
+
+[virtual_workspaces]
+default_workspace_count = 25   # columns × rows
+
+[keys]
+"Meta + Ctrl + H" = { exec = ["/path/to/wsfx/.build/release/wsfx-switch", "left"] }
+"Meta + Ctrl + L" = { exec = ["/path/to/wsfx/.build/release/wsfx-switch", "right"] }
+"Meta + Ctrl + K" = { exec = ["/path/to/wsfx/.build/release/wsfx-switch", "up"] }
+"Meta + Ctrl + J" = { exec = ["/path/to/wsfx/.build/release/wsfx-switch", "down"] }
+```
+
+If wsfx-peek is not running, `wsfx-switch` still switches, just without effects.
+
+## Commands
+
+| Command | |
+|---|---|
+| `wsfx start` / `stop` / `restart` | wallpaper, overview map and slide |
+| `wsfx wallpaper <image>` | change the wallpaper (remembered) |
+| `wsfx panel` | open the settings panel |
+| `wsfx log` | recent anomalies from the run log |
+| `wsfx mark [note]` | note "I just saw it flicker" in the log |
+
+## Settings
+
+`~/.config/wsfx/peek.json`, plain JSON. [config/peek.json](config/peek.json) lists every key with its default; copy what you want to change. The panel edits the same file. Changes apply from the next switch, except the grid size, which needs `wsfx restart`.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `gridColumns`, `gridRows` | 5, 5 | the grid, read row by row from Rift's workspaces |
+| `slideEnabled`, `peekEnabled`, `parallaxEnabled` | 1 | turn each effect off with 0 |
+| `windowSlideMs` | 260 | slide duration, 80–800. 0 uses a short fade of the whole desktop instead |
+| `slideCurve` | `[0.45, 0, 0.25, 1]` | cubic bezier control points, as in CSS or Hyprland |
+| `slideGapPoints` | 96 | wallpaper shown between workspaces, 0–800 |
+| `slideOuterGapPoints` | 10 | margin around the slide, 0–60; match Rift's outer gap |
+| `switchLeadMs` | 60 | head start of the picture before Rift switches underneath, 0–250 |
+| `startFromOldCapture` | 0 | 1: never wait for a fresh capture. Starts sooner after a pause (about 0.1 s on the test machine), but content may jump as the new image arrives |
+| `transitionMs`, `transitionDistance` | 160, 96 | the fade used when `windowSlideMs` is 0; `transitionMs` 0 disables both transitions |
+| `speed`, `dampingRatio` | 1.45, 0.78 | spring of the highlight on the overview map |
+| `edgeBumpPoints`, `edgeBumpMs`, `edgePeak` | 10, 220, 0.35 | the nudge at the edge of the grid |
+| `panelOpacity`, `panelBlur` | 55, 12 | the panel's own looks |
+| `recordWindowMoves` | 0 | 1: log how real windows move around each switch, to chase flicker |
+
+## How it works
+
+| Program | Role |
+|---|---|
+| `wsfx-switch` | what a key binding runs; passes the direction to wsfx-peek |
+| `wsfx-peek` | resident: decides the target, plays the slide, shows the map, tells Rift to switch |
+| `wsfx-wallpaper` | the desktop wallpaper window and its parallax |
+| `wsfx-panel` | the settings panel |
+
+A switch: wsfx-peek asks Rift where you are, covers the screen with a picture of that workspace, starts the slide, then has Rift switch underneath, and removes the picture once the real windows are in place. The decisions that do not need a screen live in `Sources/WSCore` and are covered by `swift test`. The floating window shell in `Sources/FloatKit` does not depend on the rest.
+
+The run log is `~/Library/Logs/wsfx.log`.
+
+## License
+
+[MIT](LICENSE)

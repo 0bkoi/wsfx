@@ -1,0 +1,317 @@
+import AppKit
+import QuartzCore
+import WSCore
+
+/// The overview of the workspace grid that appears briefly on each switch.
+final class PeekWindow {
+    private let window: NSPanel
+    /// Blur and drawing move together: the blur is a view, so a bump moves this view's frame.
+    private let body: NSView
+    private let root = CALayer()
+    private var wallpaperPath: String?
+    private let grid: Grid
+    private let hold: Double
+    private let screen: NSScreen
+    private var cells: [CALayer] = []
+    private var fadeOut: DispatchWorkItem?
+
+    /// Same aspect as the screen, so thumbnails are not squashed.
+    private let cell: CGSize
+    private let shots: WindowShots
+    var displaySize: CGSize { screen.frame.size }
+    private let gap: CGFloat = 8
+    private let pad: CGFloat = 16
+    private let margin: CGFloat = 20
+    private var icons: [String: NSImage] = [:]
+    private let highlight = CALayer()
+    private var windowLayers: [UInt32: CALayer] = [:]
+    private var iconLayers: [UInt32: CALayer] = [:]
+    private let accent = NSColor(srgbRed: 0x0d / 255, green: 0xb7 / 255, blue: 0xd4 / 255, alpha: 1)
+
+    init(screen: NSScreen, grid: Grid, hold: Double, shots: WindowShots) {
+        self.shots = shots
+        self.screen = screen
+        self.grid = grid
+        self.hold = hold
+        cell = CGSize(width: 112, height: (112 * screen.frame.height / screen.frame.width).rounded())
+        let w = CGFloat(grid.cols) * cell.width + CGFloat(grid.cols - 1) * gap + pad * 2
+        let h = CGFloat(grid.rows) * cell.height + CGFloat(grid.rows - 1) * gap + pad * 2
+        // The window is larger than the panel so a bump has room to move without being clipped.
+        let frame = NSRect(x: screen.frame.midX - w / 2 - margin, y: screen.frame.midY - h / 2 - margin,
+                           width: w + margin * 2, height: h + margin * 2)
+        window = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+                         backing: .buffered, defer: false, screen: screen)
+        window.level = .statusBar
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = true
+        window.ignoresMouseEvents = true
+        window.alphaValue = 0
+
+        let view = NSView(frame: NSRect(origin: .zero, size: frame.size))
+        view.wantsLayer = true
+        body = NSView(frame: view.bounds.insetBy(dx: margin, dy: margin))
+        let blur = NSVisualEffectView(frame: body.bounds)
+        blur.material = .hudWindow
+        blur.blendingMode = .behindWindow
+        blur.state = .active
+        blur.appearance = NSAppearance(named: .darkAqua)
+        // A mask image is what rounds a behind-window blur (and the window shadow with it).
+        let radius: CGFloat = 14, side = radius * 2 + 1
+        let mask = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        mask.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        mask.resizingMode = .stretch
+        blur.maskImage = mask
+        body.addSubview(blur)
+        let canvas = NSView(frame: body.bounds)
+        canvas.layer = root
+        canvas.wantsLayer = true
+        root.backgroundColor = NSColor(white: 0.04, alpha: 0.55).cgColor
+        root.cornerRadius = radius
+        root.borderWidth = 1
+        root.borderColor = NSColor(white: 1, alpha: 0.16).cgColor
+        body.addSubview(canvas)
+        view.addSubview(body)
+        window.contentView = view
+
+        for i in 0..<(grid.cols * grid.rows) {
+            let l = CALayer()
+            let col = i % grid.cols, row = i / grid.cols
+            l.frame = CGRect(x: pad + CGFloat(col) * (cell.width + gap),
+                             y: h - pad - cell.height - CGFloat(row) * (cell.height + gap),
+                             width: cell.width, height: cell.height)
+            l.cornerRadius = 6
+            l.masksToBounds = true
+            l.contentsGravity = .resize
+            root.addSublayer(l)
+            cells.append(l)
+        }
+
+        highlight.cornerRadius = 6
+        highlight.borderWidth = 2
+        highlight.borderColor = accent.cgColor
+        highlight.backgroundColor = NSColor(white: 1, alpha: 0.12).cgColor
+        highlight.isHidden = true
+        root.addSublayer(highlight)
+    }
+
+    /// Moves `layer` to `frame`, sliding from wherever it currently is drawn.
+    private func slide(_ layer: CALayer, to frame: CGRect, animated: Bool) {
+        // Already heading there (e.g. the preview moved it before Rift's answer arrived):
+        // re-adding the animation would reset its velocity.
+        if layer.frame == frame { return }
+        let from = layer.presentation() ?? layer
+        let fromPos = from.position, fromSize = from.bounds.size
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.frame = frame
+        CATransaction.commit()
+        guard animated, fromPos != layer.position || fromSize != layer.bounds.size else { return }
+        if layer === highlight {
+            let settings = HighlightSpring.load()
+            let move = CASpringAnimation(keyPath: "position")
+            move.fromValue = NSValue(point: fromPos)
+            move.toValue = NSValue(point: layer.position)
+            move.mass = 1
+            let frequency = sqrt(320.0) * settings.speed
+            move.stiffness = frequency * frequency
+            move.damping = 2 * frequency * settings.dampingRatio
+            move.duration = move.settlingDuration
+            layer.add(move, forKey: "slide.position")
+            return
+        }
+        for (key, a, b) in [("position", NSValue(point: fromPos), NSValue(point: layer.position)),
+                            ("bounds.size", NSValue(size: fromSize), NSValue(size: layer.bounds.size))] {
+            // Damping ratio ~0.8: one small overshoot, then settles.
+            let anim = CASpringAnimation(keyPath: key)
+            anim.fromValue = a
+            anim.toValue = b
+            anim.mass = 1
+            anim.stiffness = 320
+            anim.damping = 29
+            anim.duration = anim.settlingDuration
+            layer.add(anim, forKey: "slide." + key)
+        }
+    }
+
+    /// Each cell shows the part of the wallpaper its workspace shows, dimmed.
+    private func updateCellBackgrounds() {
+        guard let info = WallpaperInfo.current() else { return }
+        let key = "\(info.path) \(info.scale)"
+        guard key != wallpaperPath, let image = NSImage(contentsOfFile: info.path),
+              let source = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+        wallpaperPath = key
+        // One small aspect-filled copy of the enlarged wallpaper, shared by all cells.
+        let scale = CGFloat(info.scale), pixels = screen.backingScaleFactor
+        let size = CGSize(width: (cell.width * scale * pixels).rounded(), height: (cell.height * scale * pixels).rounded())
+        guard let ctx = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8,
+                                  bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+        ctx.interpolationQuality = .high
+        let fill = max(size.width / CGFloat(source.width), size.height / CGFloat(source.height))
+        let w = CGFloat(source.width) * fill, h = CGFloat(source.height) * fill
+        ctx.draw(source, in: CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h))
+        guard let small = ctx.makeImage() else { return }
+        for (i, l) in cells.enumerated() {
+            let f = grid.fraction(of: i), part = 1 / scale
+            l.contents = small
+            // Unit coordinates, bottom-left based.
+            l.contentsRect = CGRect(x: f.x * (1 - part), y: (1 - f.y) * (1 - part), width: part, height: part)
+            l.opacity = 0.42
+        }
+    }
+
+    func show(_ workspaces: [Workspace], updateHighlight: Bool, flash: Bool = true) {
+        let display = screen.frame.size
+        updateCellBackgrounds()
+        for (i, l) in cells.enumerated() {
+            let active = workspaces.first { $0.index == i }?.isActive == true
+            l.backgroundColor = NSColor(white: 1, alpha: 0.06).cgColor
+            if active && updateHighlight {
+                slide(highlight, to: l.frame, animated: !highlight.isHidden)
+                highlight.isHidden = false
+            }
+        }
+
+        // Windows live on root (not inside their cell) so one can slide from cell to cell.
+        var seen = Set<UInt32>()
+        let ranks = WindowShots.stackingRanks()
+        for ws in workspaces where ws.index < cells.count {
+            let cellFrame = cells[ws.index].frame
+            for win in ws.windows {
+                let r = windowRect(tile: win.frame, captured: shots[win.windowID]?.size)
+                // Rift reports top-left based frames; layers are bottom-left based.
+                let rect = CGRect(x: cellFrame.minX + r.minX / display.width * cell.width,
+                                  y: cellFrame.minY + (1 - r.maxY / display.height) * cell.height,
+                                  width: r.width / display.width * cell.width,
+                                  height: r.height / display.height * cell.height).insetBy(dx: 1, dy: 1)
+                seen.insert(win.windowID)
+                let container: CALayer
+                let isNew: Bool
+                if let existing = windowLayers[win.windowID] {
+                    container = existing; isNew = false
+                } else {
+                    container = CALayer()
+                    container.cornerRadius = 2
+                    container.minificationFilter = .trilinear
+                    container.masksToBounds = true
+                    root.addSublayer(container)
+                    windowLayers[win.windowID] = container
+                    isNew = true
+                }
+                // Above the highlight, which stays at 0.
+                container.zPosition = 1 + (ranks[win.windowID] ?? 0)
+                if let img = shots[win.windowID]?.content {
+                    container.contents = img
+                    container.contentsGravity = .resize
+                    container.backgroundColor = nil
+                } else {
+                    container.contents = nil
+                    container.backgroundColor = (ws.isActive ? accent.withAlphaComponent(0.7) : NSColor(white: 1, alpha: 0.35)).cgColor
+                }
+                slide(container, to: rect, animated: !isNew)
+                if let icon = icon(for: win.bundleID) {
+                    // In the corner, clear of the thumbnail's content.
+                    let side = min(max(min(rect.width, rect.height) * 0.35, 8), 16)
+                    let frame = CGRect(x: rect.width - side - 1, y: 1, width: side, height: side)
+                    if let existing = iconLayers[win.windowID] {
+                        // Same spring as the thumbnail, so the icon stays centered on the way.
+                        slide(existing, to: frame, animated: !isNew)
+                    } else {
+                        let i = CALayer()
+                        let scale = screen.backingScaleFactor
+                        i.frame = frame
+                        i.contentsScale = scale
+                        i.contents = icon.layerContents(forContentsScale: scale)
+                        i.contentsGravity = .resizeAspect
+                        container.addSublayer(i)
+                        iconLayers[win.windowID] = i
+                    }
+                }
+            }
+        }
+        for (id, layer) in windowLayers where !seen.contains(id) {
+            layer.removeFromSuperlayer()
+            windowLayers[id] = nil
+            iconLayers[id] = nil
+        }
+        if flash { self.flash() }
+    }
+
+    /// Optimistic move: the target cell is known before Rift has finished switching.
+    func preview(index: Int) {
+        guard index >= 0, index < cells.count else { return }
+        slide(highlight, to: cells[index].frame, animated: !highlight.isHidden)
+        highlight.isHidden = false
+        flash()
+    }
+
+    private func flash() {
+        guard PeekSettings.load()[.peek] else { return }
+        if !window.isVisible { rise() }
+        window.orderFrontRegardless()
+        window.invalidateShadow()
+        NSAnimationContext.runAnimationGroup { $0.duration = 0.08; window.animator().alphaValue = 1 }
+        fadeOut?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            NSAnimationContext.runAnimationGroup({ $0.duration = 0.25; self.window.animator().alphaValue = 0 },
+                                                 completionHandler: { if self.window.alphaValue == 0 { self.window.orderOut(nil) } })
+        }
+        fadeOut = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + hold, execute: work)
+    }
+
+    /// Appearing: float up a few points while fading in.
+    private func rise() {
+        let rest = NSPoint(x: margin, y: margin)
+        body.setFrameOrigin(NSPoint(x: rest.x, y: rest.y - 8))
+        NSAnimationContext.runAnimationGroup {
+            $0.duration = 0.16
+            $0.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            body.animator().setFrameOrigin(rest)
+        } completionHandler: { [weak self] in self?.window.invalidateShadow() }
+    }
+
+    private func icon(for bundleID: String?) -> NSImage? {
+        guard let id = bundleID else { return nil }
+        if let cached = icons[id] { return cached }
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return nil }
+        let img = NSWorkspace.shared.icon(forFile: url.path)
+        img.size = NSSize(width: 24, height: 24)   // picks the matching representation
+        icons[id] = img
+        return img
+    }
+
+    /// Nudge toward `dir` and spring back: the grid has no more workspaces there.
+    func bump(_ dir: String) {
+        let settings = PeekSettings.load()
+        let d = min(60, max(0, settings["edgeBumpPoints"] ?? 10))
+        let (dx, dy): (CGFloat, CGFloat) = switch dir {
+        case "left": (-d, 0)
+        case "right": (d, 0)
+        case "up": (0, d)       // layer y points up
+        default: (0, -d)
+        }
+        let total = min(600, max(1, settings["edgeBumpMs"] ?? 220)) / 1000
+        let peak = min(0.95, max(0.05, settings["edgePeak"] ?? 0.35))
+        let rest = NSPoint(x: margin, y: margin)
+        NSAnimationContext.runAnimationGroup {
+            $0.duration = total * peak
+            $0.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            body.animator().setFrameOrigin(NSPoint(x: rest.x + dx, y: rest.y + dy))
+        } completionHandler: { [weak self] in
+            guard let self else { return }
+            NSAnimationContext.runAnimationGroup {
+                $0.duration = total * (1 - peak)
+                $0.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                self.body.animator().setFrameOrigin(rest)
+            } completionHandler: { self.window.invalidateShadow() }
+        }
+    }
+}

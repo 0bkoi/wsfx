@@ -1,0 +1,173 @@
+import AppKit
+import notify
+import WSCore
+
+/// Turns key presses into switches. It is the only place that decides where to go:
+/// it asks Rift where we are, moves the animation, and sends Rift one switch at a time.
+/// Everything here runs on the main queue.
+final class Dispatcher {
+    private enum Phase {
+        case idle
+        /// Waiting for Rift to say which workspace is active.
+        case querying
+        /// The animation is being prepared; Rift has not been asked yet.
+        case arming(id: UUID, earliest: Double, accepted: Double, ready: Bool)
+        case sending
+    }
+
+    private struct Press {
+        /// Ties the log lines of one press together.
+        let number: Int
+        let direction: Direction
+        let accepted: Double
+    }
+
+    private let grid: Grid
+    private let backend: RiftBackend
+    private let transition: DesktopTransition
+    private let bump: (Direction) -> Void
+    private var phase = Phase.idle
+    private var presses = 0
+    /// The press whose target Rift will be sent next.
+    private var latest = 0
+    private var queue = SwitchQueue(active: 0)
+    private var workspaces: [Workspace] = []
+    /// Presses that arrived while the query was out.
+    private var held: [Press] = []
+
+    /// A switch is under way, so Rift's change events are our own and may be intermediate.
+    var busy: Bool { if case .idle = phase { return false } else { return true } }
+
+    init(grid: Grid, backend: RiftBackend, transition: DesktopTransition, bump: @escaping (Direction) -> Void) {
+        self.grid = grid
+        self.backend = backend
+        self.transition = transition
+        self.bump = bump
+        SwitchRequest.claimResident()
+        _ = DistributedNotificationCenter.default().addObserver(
+            forName: .init(SwitchRequest.press), object: nil, queue: .main) { [weak self] note in
+            guard let self, let token = note.object as? String, let info = note.userInfo,
+                  let direction = (info["direction"] as? String).flatMap(Direction.init),
+                  let expires = info["expires"] as? Double, ProcessInfo.processInfo.systemUptime < expires else { return }
+            DistributedNotificationCenter.default().postNotificationName(
+                .init(SwitchRequest.accepted), object: token, userInfo: nil, deliverImmediately: true)
+            self.presses += 1
+            self.accept(Press(number: self.presses, direction: direction, accepted: ProcessInfo.processInfo.systemUptime),
+                        waited: info["waited"] as? Int ?? 0)
+        }
+    }
+
+    private func accept(_ press: Press, waited: Int) {
+        debugLog("press #\(press.number) \(press.direction.rawValue) waited \(waited)ms")
+        switch phase {
+        case .idle:
+            // Number keys and the bar switch behind our back: ask rather than remember.
+            phase = .querying
+            held = [press]
+            DispatchQueue.global(qos: .userInteractive).async { [backend] in
+                let found = backend.workspaces()
+                DispatchQueue.main.async { self.start(found) }
+            }
+        case .querying:
+            held.append(press)
+        case .arming, .sending:
+            step(press)
+        }
+    }
+
+    private func start(_ found: [Workspace]) {
+        guard let active = found.first(where: \.isActive)?.index else {
+            debugLog("press dropped: Rift did not answer")
+            phase = .idle
+            held = []
+            return
+        }
+        workspaces = found
+        queue = SwitchQueue(active: active)
+        let waiting = held
+        held = []
+        phase = .idle
+        waiting.forEach(step)
+    }
+
+    /// Moves the target by one press and points the animation at it.
+    private func step(_ press: Press) {
+        guard let move = queue.press(press.direction, grid: grid, count: workspaces.count) else {
+            debugLog("edge #\(press.number)")
+            bump(press.direction)
+            return
+        }
+        latest = press.number
+        notify_post(GotoObserver.prefix + "\(move.to)")
+        let settings = PeekSettings.load()
+        let now = ProcessInfo.processInfo.systemUptime
+        var arm: UUID?
+        var deadline: Double?
+        if case .idle = phase {
+            // Give the picture a head start over the real windows.
+            // With no picture to show first there is nothing to wait for.
+            let lead = settings[.slide] ? settings[.switchLead] : 0
+            let id = UUID()
+            phase = .arming(id: id, earliest: now + lead / 1000, accepted: now, ready: false)
+            arm = id
+            deadline = max(now + lead / 1000, now + 0.16)
+            DispatchQueue.main.asyncAfter(deadline: .now() + (deadline! - now)) { self.send(arm: id) }
+        } else if case .arming(let id, _, let accepted, _) = phase {
+            arm = id
+            deadline = max(now, accepted + 0.16)
+        }
+        transition.prepare(press.direction, from: move.from, to: move.to,
+                           source: windows(move.from), target: windows(move.to), deadline: deadline) { [weak self] in
+            if let arm { self?.ready(arm) }
+        }
+    }
+
+    private func windows(_ index: Int) -> [UInt32] {
+        workspaces.first { $0.index == index }?.windows.map(\.windowID).filter { $0 != 0 } ?? []
+    }
+
+    private func ready(_ id: UUID) {
+        guard case .arming(id, let earliest, let accepted, false) = phase else { return }
+        phase = .arming(id: id, earliest: earliest, accepted: accepted, ready: true)
+        let wait = earliest - ProcessInfo.processInfo.systemUptime
+        if wait <= 0 { send(arm: id) }
+        else { DispatchQueue.main.asyncAfter(deadline: .now() + wait) { self.send(arm: id) } }
+    }
+
+    /// The head start is over (animation ready, or its deadline passed).
+    private func send(arm id: UUID) {
+        guard case .arming(id, _, let accepted, let ready) = phase else { return }
+        send(since: accepted, note: ready ? "ready" : "NOT ready")
+    }
+
+    private func send(since: Double, note: String) {
+        guard let target = queue.take() else {
+            finish(success: true)
+            return
+        }
+        phase = .sending
+        let number = latest
+        let asked = ProcessInfo.processInfo.systemUptime
+        let done: (Bool) -> Void = { success in
+            let ms = { (from: Double, to: Double) in Int((to - from) * 1000) }
+            debugLog("rift -> \(target) for #\(number) \(note) after \(ms(since, asked))ms, took \(ms(asked, ProcessInfo.processInfo.systemUptime))ms"
+                     + (success ? "" : " FAILED"))
+            self.queue.finish(success: success)
+            if success && self.queue.wanted != nil {
+                self.send(since: ProcessInfo.processInfo.systemUptime, note: "queued")
+            } else {
+                self.finish(success: success)
+            }
+        }
+        guard let process = backend.switchProcess(to: target, completion: { success in
+            DispatchQueue.main.async { done(success) }
+        }) else { done(false); return }
+        // A hung rift-cli must not leave every later press waiting behind it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { if process.isRunning { process.terminate() } }
+    }
+
+    private func finish(success: Bool) {
+        phase = .idle
+        transition.settled(success: success)
+    }
+}

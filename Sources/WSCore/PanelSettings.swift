@@ -1,0 +1,54 @@
+/// The settings the panel offers. Key, label, range and default are stated here once:
+/// the programs read their values through these and the panel builds its controls from
+/// the lists, so a new setting is one entry here plus the code that uses it.
+public struct NumberSetting {
+    public let key: String
+    public let title: String
+    public let unit: String
+    public let range: ClosedRange<Double>
+    public let fallback: Double
+}
+
+public struct ToggleSetting {
+    public let key: String
+    public let title: String
+    public var fallback = false
+}
+
+public extension NumberSetting {
+    static let slideMs = NumberSetting(key: "windowSlideMs", title: "Slide duration", unit: "ms", range: 80...800, fallback: 260)
+    static let slideGap = NumberSetting(key: "slideGapPoints", title: "Gap between workspaces", unit: "pt", range: 0...800, fallback: 96)
+    /// How long the picture moves before Rift is asked to switch under it.
+    static let switchLead = NumberSetting(key: "switchLeadMs", title: "Switch head start", unit: "ms", range: 0...250, fallback: 60)
+
+    static let panel = [slideMs, slideGap, switchLead]
+
+    /// The panel's own looks.
+    static let panelOpacity = NumberSetting(key: "panelOpacity", title: "Background opacity", unit: "%", range: 10...100, fallback: 55)
+    static let panelBlur = NumberSetting(key: "panelBlur", title: "Blur radius", unit: "pt", range: 0...60, fallback: 12)
+
+    static let appearance = [panelOpacity, panelBlur]
+}
+
+public extension ToggleSetting {
+    /// The three effects, each of which can be turned off on its own.
+    static let slide = ToggleSetting(key: "slideEnabled", title: "Workspace slide", fallback: true)
+    static let peek = ToggleSetting(key: "peekEnabled", title: "Overview map (peek)", fallback: true)
+    static let parallax = ToggleSetting(key: "parallaxEnabled", title: "Wallpaper parallax", fallback: true)
+
+    static let features = [slide, peek, parallax]
+
+    /// Start a slide from the last captures however old, and swap in new ones as they
+    /// arrive, instead of waiting for a capture when they are older than 2 s.
+    static let startFromOldCapture = ToggleSetting(key: "startFromOldCapture", title: "Start from old captures")
+    /// Log where real windows move around each switch, for chasing flicker.
+    static let recordWindowMoves = ToggleSetting(key: "recordWindowMoves", title: "Record window moves (flicker)")
+
+    static let panel = [startFromOldCapture, recordWindowMoves]
+}
+
+/// Control points of the slide's cubic bezier, edited by dragging in the panel.
+public enum SlideCurve {
+    public static let key = "slideCurve"
+    public static let fallback = [0.45, 0, 0.25, 1]
+}

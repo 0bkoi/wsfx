@@ -1,0 +1,23 @@
+{
+  "gridColumns": 5,
+  "gridRows": 5,
+  "slideEnabled": 1,
+  "peekEnabled": 1,
+  "parallaxEnabled": 1,
+  "windowSlideMs": 260,
+  "slideCurve": [0.45, 0, 0.25, 1],
+  "slideGapPoints": 96,
+  "slideOuterGapPoints": 10,
+  "switchLeadMs": 60,
+  "startFromOldCapture": 0,
+  "transitionMs": 160,
+  "transitionDistance": 96,
+  "speed": 1.45,
+  "dampingRatio": 0.78,
+  "edgeBumpPoints": 10,
+  "edgeBumpMs": 220,
+  "edgePeak": 0.35,
+  "panelOpacity": 55,
+  "panelBlur": 12,
+  "recordWindowMoves": 0
+}

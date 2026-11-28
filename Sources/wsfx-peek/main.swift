@@ -1,0 +1,128 @@
+import AppKit
+import QuartzCore
+import WSCore
+
+// Brief overview of the workspace grid on every switch, like OverviewPeek.qml on Hyprland.
+// usage: wsfx-peek [--hold 0.8]
+var opts: [String: String] = [:]
+var it = CommandLine.arguments.dropFirst().makeIterator()
+while let a = it.next() { if a.hasPrefix("--") { opts[String(a.dropFirst(2))] = it.next() } }
+let grid = PeekSettings.load().grid
+let hold = Double(opts["hold"] ?? "") ?? 0.8
+
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+guard let screen = NSScreen.main else { exit(1) }
+
+let shots = WindowShots()
+let peek = PeekWindow(screen: screen, grid: grid, hold: hold, shots: shots)
+let backend = RiftBackend()
+
+if !CGPreflightScreenCaptureAccess() { _ = CGRequestScreenCaptureAccess() }
+
+// Window captures live in `shots`, shared with the workspace slide. The active workspace is
+// captured on every trigger and again shortly after (windows coming back on screen may not
+// have redrawn yet); the slide captures a workspace once more as it is left.
+// Cells are laid out from Rift's current window list, so a moved window follows its new workspace.
+// `all` (first launch) captures every workspace, windows hidden by Rift included.
+let refreshQueue = DispatchQueue(label: "wsfx.refresh")
+var generation = 0                                          // main thread only
+
+func debugLog(_ line: String) { FlightLog.write(line) }
+
+// Rift queries and window captures can finish after a newer key press.
+var previewRevision = 0
+var pendingIndex: Int?
+var reconciliation: DispatchWorkItem?
+var queuedRefresh: DispatchWorkItem?
+
+var followUps: [DispatchWorkItem] = []
+
+func refresh(all: Bool = false, followUp: Bool = true) {
+    generation += 1
+    let revision = previewRevision
+    let mine = generation
+    let t0 = Date()
+    queuedRefresh?.cancel()
+    // A slide may start from these long after, so they have to be sharp enough to show.
+    let scale = !all && PeekSettings.load()[.startFromOldCapture] ? NSScreen.main?.backingScaleFactor ?? 1 : 1
+    let work = DispatchWorkItem {
+        let ws = backend.workspaces()
+        let tQuery = Date().timeIntervalSince(t0)
+        let ids = ws.filter { all || $0.isActive }.flatMap { $0.windows.map(\.windowID) }
+        WindowShots.capture(ids, scale: scale) { new in
+            let missed = ids.filter { new[$0] == nil }
+            let tDone = Date().timeIntervalSince(t0)
+            // A newer trigger is already queued: skip this stale result.
+            let stale = mine != generation
+            debugLog(String(format: "gen %d all=%@ query=%.0fms total=%.0fms windows=%d captured=%d missed=%@ stale=%@",
+                            mine, "\(all)", tQuery * 1000, tDone * 1000, ws.flatMap(\.windows).count, new.count,
+                            "\(missed)", "\(stale)"))
+            guard !stale else { return }
+            shots.setWorkspaces(ws)
+            shots.store(new)
+            let active = ws.first(where: { $0.isActive })?.index
+            let acceptHighlight = revision == previewRevision && (pendingIndex == nil || pendingIndex == active)
+            if acceptHighlight, active != nil {
+                pendingIndex = nil
+                reconciliation?.cancel()
+            }
+            peek.show(ws, updateHighlight: acceptHighlight, flash: !all && acceptHighlight)
+            guard followUp, let current = ws.first(where: { $0.isActive }) else { return }
+            // Recapture the arrived workspace once its windows have redrawn.
+            followUps.forEach { $0.cancel() }
+            followUps = [0.25, 1.0].map { delay in
+                let item = DispatchWorkItem {
+                    guard mine == generation else { return }
+                    shots.refresh(current.windows.map(\.windowID), scale: scale, accept: { mine == generation }) { _ in
+                        peek.show(shots.workspaces, updateHighlight: false, flash: false)
+                    }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+                return item
+            }
+        }
+    }
+    queuedRefresh = all ? nil : work
+    refreshQueue.async(execute: work)
+}
+
+let desktopTransition = DesktopTransition(shots: shots, grid: grid)
+let dispatcher = Dispatcher(grid: grid, backend: backend, transition: desktopTransition) { direction in
+    peek.bump(direction.rawValue)
+    refresh()
+}
+backend.subscribe {
+    // While the dispatcher is switching it reports the end itself; an event then may be for
+    // a workspace the presses have already left behind.
+    if !dispatcher.busy {
+        desktopTransition.release()
+        let check = desktopTransition.slideTargetCheck()
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard let active = backend.activeIndex() else { return }
+            DispatchQueue.main.async { check(active) }
+        }
+    }
+    refresh()
+}
+refresh(all: true)
+
+// Posted by the dispatcher (or an outside script) with the target index, before Rift switches.
+let gotoObserver = GotoObserver(count: grid.cols * grid.rows) { index in
+    previewRevision += 1
+    pendingIndex = index
+    peek.preview(index: index)
+
+    // A failed switch or a direct numeric shortcut may never confirm this preview.
+    reconciliation?.cancel()
+    let revision = previewRevision
+    let reconcile = DispatchWorkItem {
+        guard revision == previewRevision, pendingIndex != nil else { return }
+        pendingIndex = nil
+        refresh()
+    }
+    reconciliation = reconcile
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.40, execute: reconcile)
+}
+
+app.run()
