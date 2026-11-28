@@ -27,9 +27,9 @@
 - 只有交给 `wsfx-switch` 的相邻方向快捷键 (带不带窗口都行) 有滑动。数字键直跳、点状态栏切换只更新小地图和壁纸。
 - 只处理**主显示器**，多显示器没有测过。
 - 带走的窗口改变大小时，先按原大小显示旧截图，新截图到了再换上。
-- 在 Rift 0.8.5 上测试：带着窗口走之后，留下的窗口要等你回到那个工作区才改尺寸。这是 Rift 的行为，wsfx 不处理。
+- 在 Rift 0.8.5 上测试：带着窗口走之后，留下的窗口要等你回到那个工作区才改尺寸。这是 Rift 的行为，wsfx 不处理；修复已提交为 [rift#726](https://github.com/acsandmann/rift/pull/726)。
 - 用到了 **SkyLight 私有接口**（读取窗口位置、面板模糊），macOS 更新后可能失效。
-- 只在一台机器上开发和测试过：Apple Silicon、macOS 15.7、Rift 0.8.5 的一个分支。只用到 `rift-cli query workspaces`、`execute workspace switch` 和 `subscribe`。
+- 只在一台机器上开发和测试过：Apple Silicon、macOS 15.7、Rift 0.8.5 的一个分支。只用到 `rift-cli query workspaces`、`execute workspace switch`、`execute workspace move-window` 和 `subscribe`。
 
 ## 安装
 

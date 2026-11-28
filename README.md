@@ -27,9 +27,9 @@ The slide, the map and the parallax can each be turned off.
 - The slide plays for the neighbour bindings handled by `wsfx-switch`, with or without a window. Jumping to a workspace by number, or from a status bar, updates the map and wallpaper without a slide.
 - Only the **main display** is handled. Multiple displays are untested.
 - While a moved window changes size, its old capture is shown at its own size until a new one arrives.
-- Tested with Rift 0.8.5: after a move-and-follow, the windows left behind are only resized when you return to their workspace. That is Rift's behaviour, not something wsfx changes.
+- Tested with Rift 0.8.5: after a move-and-follow, the windows left behind are only resized when you return to their workspace. That is Rift's behaviour, not something wsfx changes; a fix is proposed in [rift#726](https://github.com/acsandmann/rift/pull/726).
 - It uses **private SkyLight calls** (window positions, panel blur), which a macOS update may break.
-- Developed and tested on one machine: macOS 15.7 on Apple Silicon, with a fork of Rift 0.8.5. Only `rift-cli query workspaces`, `execute workspace switch` and `subscribe` are used.
+- Developed and tested on one machine: macOS 15.7 on Apple Silicon, with a fork of Rift 0.8.5. Only `rift-cli query workspaces`, `execute workspace switch`, `execute workspace move-window` and `subscribe` are used.
 
 ## Install
 
