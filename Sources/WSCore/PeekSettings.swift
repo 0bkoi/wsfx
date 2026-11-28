@@ -6,10 +6,59 @@ public struct PeekSettings {
 
     init(values: [String: Any]) { self.values = values }
 
+    public static let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/wsfx/peek.json")
+    /// Posted after the file is written, so wsfx-peek applies it without waiting for a switch.
+    public static let changed = "io.github.0bkoi.wsfx.settings.changed"
+
+    /// Where each setting sits in the file, as group and name. The programs use the keys on
+    /// the left, which are also how files written before the groups spell them.
+    private static let places: [String: (group: String, name: String)] = [
+        "gridColumns": ("grid", "columns"), "gridRows": ("grid", "rows"),
+        "slideEnabled": ("slide", "enabled"), "windowSlideMs": ("slide", "durationMs"), "slideCurve": ("slide", "curve"),
+        "slideGapPoints": ("slide", "gapPoints"), "slideOuterGapPoints": ("slide", "outerGapPoints"),
+        "switchLeadMs": ("slide", "switchLeadMs"), "startFromOldCapture": ("slide", "startFromOldCapture"),
+        "transitionMs": ("slide", "transitionMs"), "transitionDistance": ("slide", "transitionDistance"),
+        "peekEnabled": ("overview", "enabled"), "speed": ("overview", "highlightSpeed"),
+        "dampingRatio": ("overview", "highlightDamping"), "edgeBumpPoints": ("overview", "edgeBumpPoints"),
+        "edgeBumpMs": ("overview", "edgeBumpMs"), "edgePeak": ("overview", "edgePeak"),
+        "wallpaperEnabled": ("wallpaper", "enabled"), "wallpaperImage": ("wallpaper", "image"), "parallaxEnabled": ("wallpaper", "parallax"),
+        "wallpaperZoomPercent": ("wallpaper", "zoomPercent"),
+        "panelOpacity": ("panel", "opacity"), "panelBlur": ("panel", "blur"),
+        "recordWindowMoves": ("debug", "recordWindowMoves"),
+    ]
+
+    /// The file's JSON by flat key. A grouped value wins over an old ungrouped one.
+    static func flattened(_ file: [String: Any]) -> [String: Any] {
+        var values = file
+        for (key, place) in places {
+            if let value = (file[place.group] as? [String: Any])?[place.name] { values[key] = value }
+        }
+        return values
+    }
+
     public static func load() -> Self {
-        let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/wsfx/peek.json")
-        let values = (try? Data(contentsOf: url)).flatMap { try? JSONSerialization.jsonObject(with: $0) }
-        return Self(values: defaults.merging(values as? [String: Any] ?? [:]) { $1 })
+        let file = (try? Data(contentsOf: url)).flatMap { try? JSONSerialization.jsonObject(with: $0) }
+        return Self(values: defaults.merging(flattened(file as? [String: Any] ?? [:])) { $1 })
+    }
+
+    /// Writes `changes`, given by flat key, and tells wsfx-peek. False if the file holds
+    /// something else than a JSON object and was left alone.
+    @discardableResult
+    public static func save(_ changes: [String: Any]) throws -> Bool {
+        guard let data = updated(try? Data(contentsOf: url), changes: changes) else { return false }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: url, options: .atomic)
+        DistributedNotificationCenter.default().postNotificationName(
+            .init(changed), object: nil, userInfo: nil, deliverImmediately: true)
+        return true
+    }
+
+    /// The wallpaper to show. Earlier versions kept its path in a file of its own.
+    public var wallpaperPath: String? {
+        let old = Self.url.deletingLastPathComponent().appendingPathComponent("wallpaper")
+        let path = values["wallpaperImage"] as? String
+            ?? (try? String(contentsOf: old, encoding: .utf8))?.trimmingCharacters(in: .newlines)
+        return path.flatMap { $0.isEmpty ? nil : ($0 as NSString).expandingTildeInPath }
     }
 
     /// Without these the slide is off, so a fresh install gets them without a file.
@@ -21,16 +70,24 @@ public struct PeekSettings {
         return Grid(cols: side("gridColumns"), rows: side("gridRows"))
     }
 
-    /// The file's JSON with `changes` applied and every other key kept. Nil if the
-    /// current contents are not a JSON object, so a half-edited file is not overwritten.
+    /// The file's JSON with `changes` applied, every setting in its group and unknown keys
+    /// kept. Nil if the current contents are not a JSON object, so a half-edited file is not
+    /// overwritten.
     public static func updated(_ data: Data?, changes: [String: Any]) -> Data? {
-        var values: [String: Any] = [:]
+        var file: [String: Any] = [:]
         if let data {
             guard let old = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
-            values = old
+            file = old
         }
-        values.merge(changes) { _, new in new }
-        return try? JSONSerialization.data(withJSONObject: values, options: [.prettyPrinted, .sortedKeys])
+        let values = flattened(file).merging(changes) { _, new in new }
+        for (key, place) in places {
+            guard let value = values[key] else { continue }
+            var group = file[place.group] as? [String: Any] ?? [:]
+            group[place.name] = value
+            file[place.group] = group
+            file[key] = nil
+        }
+        return try? JSONSerialization.data(withJSONObject: file, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
     }
 
     private func number(_ value: Any?) -> Double? {

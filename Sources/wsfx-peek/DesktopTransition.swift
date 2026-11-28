@@ -14,8 +14,8 @@ final class DesktopTransition {
     private var offset = CGPoint.zero
     private var duration = 0.16
 
-    init(shots: WindowShots, grid: Grid) {
-        windowSlide = WindowSlide(shots: shots, grid: grid)
+    init(shots: WindowShots, grid: Grid, wallpaper: Wallpaper) {
+        windowSlide = WindowSlide(shots: shots, grid: grid, wallpaper: wallpaper)
         panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                         backing: .buffered, defer: false)
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.normal.rawValue + 2)

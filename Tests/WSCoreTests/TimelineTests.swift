@@ -46,7 +46,8 @@ private let log = """
     let data = Data(#"{"speed": 3, "windowSlideMs": 360}"#.utf8)
     let saved = try #require(PeekSettings.updated(data, changes: ["windowSlideMs": 700]))
     let values = try #require(JSONSerialization.jsonObject(with: saved) as? [String: Any])
-    #expect(values["speed"] as? Int == 3 && values["windowSlideMs"] as? Int == 700)
+    #expect((values["overview"] as? [String: Any])?["highlightSpeed"] as? Int == 3)
+    #expect((values["slide"] as? [String: Any])?["durationMs"] as? Int == 700)
 }
 
 @Test func brokenSettingsFileIsNotOverwritten() {

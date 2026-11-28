@@ -60,3 +60,25 @@ import Testing
     #expect(PeekSettings(values: ["gridColumns": 3, "gridRows": 2]).grid.rows == 2)
     #expect(PeekSettings(values: ["gridColumns": 0]).grid.cols == 1)
 }
+
+@Test func groupedSettingsAreReadByTheirKeys() {
+    let file: [String: Any] = ["slide": ["enabled": 0, "durationMs": 300], "wallpaper": ["image": "/a.jpg"],
+                               "windowSlideMs": 500, "peekEnabled": 0]
+    let settings = PeekSettings(values: PeekSettings.flattened(file))
+    #expect(!settings[.slide])
+    #expect(settings[.slideMs] == 300)   // the grouped value wins
+    #expect(!settings[.peek])            // files from before the groups still work
+    #expect(settings.wallpaperPath == "/a.jpg")
+}
+
+@Test func savingMovesOldKeysIntoTheirGroups() throws {
+    let old = Data(#"{"windowSlideMs":443,"speed":3,"mine":1,"slide":{"note":"kept"}}"#.utf8)
+    let saved = try #require(PeekSettings.updated(old, changes: ["parallaxEnabled": 0]))
+    let file = try #require(try JSONSerialization.jsonObject(with: saved) as? [String: Any])
+    #expect(file["windowSlideMs"] == nil && file["speed"] == nil)
+    #expect((file["slide"] as? [String: Any])?["durationMs"] as? Int == 443)
+    #expect((file["slide"] as? [String: Any])?["note"] as? String == "kept")
+    #expect((file["overview"] as? [String: Any])?["highlightSpeed"] as? Int == 3)
+    #expect((file["wallpaper"] as? [String: Any])?["parallax"] as? Int == 0)
+    #expect(file["mine"] as? Int == 1)
+}

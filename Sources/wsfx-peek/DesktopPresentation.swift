@@ -2,13 +2,17 @@ import AppKit
 import QuartzCore
 import WSCore
 
-/// One borderless window per screen, above the system wallpaper and below desktop icons.
+/// A borderless window above the system wallpaper and below desktop icons.
 final class DesktopPresentation {
     private let window: NSWindow
     private let imageLayer = CALayer()
+    private let grid: Grid
+    private let screen: NSScreen
     private var placement: WallpaperPlacement
 
     init(screen: NSScreen, image: NSImage, grid: Grid, scale: CGFloat) {
+        self.grid = grid
+        self.screen = screen
         placement = WallpaperPlacement(grid: grid, screenSize: screen.frame.size, scale: scale)
 
         window = NSWindow(contentRect: screen.frame, styleMask: .borderless,
@@ -31,20 +35,25 @@ final class DesktopPresentation {
         window.orderFrontRegardless()
     }
 
-    /// The window slide announces its path so the desktop, still visible in the
-    /// margin around the slide, travels with the copy drawn inside it.
-    func observeWindowSlides() {
-        _ = DistributedNotificationCenter.default().addObserver(
-            forName: .init("io.github.0bkoi.wsfx.wallpaper.follow"), object: nil, queue: .main) { [weak self] note in
-            guard let self, let path = note.userInfo?["path"] as? [Double], path.count >= 4,
-                  let duration = note.userInfo?["duration"] as? Double else { return }
-            self.follow(stride(from: 0, to: path.count - 1, by: 2).map { CGPoint(x: path[$0], y: path[$0 + 1]) },
-                        duration: duration)
-        }
+    func close() { window.orderOut(nil) }
+
+    /// Another image or zoom.
+    func show(_ image: NSImage, scale: CGFloat) {
+        placement = WallpaperPlacement(grid: grid, screenSize: screen.frame.size, scale: scale)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        placement.configure(imageLayer, image: image, backingScale: screen.backingScaleFactor)
+        CATransaction.commit()
+    }
+
+    /// Puts the image where it belongs for `index` without animating, unless it is on its way.
+    func rest(at index: Int) {
+        placement.moves = PeekSettings.load()[.parallax]
+        if imageLayer.position != placement.position(of: index) { move(to: index, animated: false) }
     }
 
     /// Replaces any spring in progress with the window slide's own path.
-    private func follow(_ path: [CGPoint], duration: Double) {
+    func follow(_ path: [CGPoint], duration: Double) {
         placement.moves = PeekSettings.load()[.parallax]
         var points = path.map { placement.position(column: $0.x, row: $0.y) }
         guard let first = points.first, let target = points.last else { return }

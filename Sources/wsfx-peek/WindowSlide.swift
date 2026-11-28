@@ -26,6 +26,7 @@ final class WindowSlide {
     private var wallpaperKey: String?
     private var icons: (area: CGRect, image: CGImage?)?
     private let grid: Grid
+    private let wallpaper: Wallpaper
     private var refreshingIcons = false
     /// Canvas origin = top-left of workspace 0's area; moved as a whole.
     private let world = CALayer()
@@ -68,7 +69,8 @@ final class WindowSlide {
     private var motionStart: CFTimeInterval = 0
     private var backingScale: CGFloat = 2
 
-    init(shots: WindowShots, grid: Grid) {
+    init(shots: WindowShots, grid: Grid, wallpaper: Wallpaper) {
+        self.wallpaper = wallpaper
         self.shots = shots
         self.grid = grid
         panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -116,17 +118,15 @@ final class WindowSlide {
         }
     }
 
-    /// Decodes the wallpaper once, and again only after it changes.
+    /// Lays out this panel's copy of the wallpaper, again only after it changes.
     @discardableResult
     private func loadWallpaper(on screen: NSScreen) -> Bool {
-        guard let info = WallpaperInfo.current() else { return false }
-        let key = "\(info.path) \(info.scale)"
-        if key == wallpaperKey { return true }
-        guard let image = NSImage(contentsOfFile: info.path) else { return false }
-        let new = WallpaperPlacement(grid: grid, screenSize: screen.frame.size, scale: CGFloat(info.scale))
-        new.configure(wallpaperLayer, image: image, backingScale: screen.backingScaleFactor)
+        guard let loaded = wallpaper.current else { return false }
+        if loaded.key == wallpaperKey { return true }
+        let new = WallpaperPlacement(grid: grid, screenSize: screen.frame.size, scale: loaded.scale)
+        new.configure(wallpaperLayer, image: loaded.image, backingScale: screen.backingScaleFactor)
         placement = new
-        wallpaperKey = key
+        wallpaperKey = loaded.key
         return true
     }
 
@@ -148,14 +148,6 @@ final class WindowSlide {
         cells = []
         motion = nil
         shots.sharp = []
-    }
-
-    /// The desktop wallpaper shows in the margin around the panel: send it the same path.
-    private func moveDesktopWallpaper(_ path: [CGPoint], duration: Double) {
-        DistributedNotificationCenter.default().postNotificationName(
-            .init("io.github.0bkoi.wsfx.wallpaper.follow"), object: nil,
-            userInfo: ["path": path.flatMap { [Double($0.x), Double($0.y)] }, "duration": duration],
-            deliverImmediately: true)
     }
 
     // MARK: Canvas geometry
@@ -438,7 +430,7 @@ final class WindowSlide {
             motion = next
             motionStart = CACurrentMediaTime()
             endTime = motionStart + duration
-            moveDesktopWallpaper(onGrid, duration: duration)
+            wallpaper.follow(onGrid, duration: duration)
             if visible {
                 ready()
             } else {

@@ -15,7 +15,7 @@
 - **连按跟得上**：滑动途中再按，镜头直接转向新目标。同一时间只叫 Rift 切换一次，来不及处理的按键只改变目的地，不排队。
 - **总览小地图**：每次工作区变化时弹出整张网格和窗口缩略图，撞到边界时晃一下。
 - **壁纸视差**：放大的壁纸随你在网格里的位置平移。
-- **调参面板**：置顶的半透明浮窗，可以单独开关各个效果、拖动曲线、查看最近几次切换的时间图。界面是英文的。
+- **调参面板**：置顶的半透明浮窗，可以单独开关各个效果、拖动曲线、换壁纸和调缩放、查看最近几次切换的时间图。界面是英文的。
 
 滑动、小地图、视差可以分别关掉。
 
@@ -73,39 +73,42 @@ wsfx-peek 没有运行时，`wsfx-switch` 照样切换，只是没有效果。
 
 | 命令 | 作用 |
 |---|---|
-| `wsfx start` / `stop` / `restart` | 壁纸、小地图和滑动 |
-| `wsfx wallpaper <图片>` | 换壁纸（会记住） |
+| `wsfx start` / `stop` / `restart` | 壁纸、滑动和小地图 |
+| `wsfx status` | 是否在运行，读的是哪些文件 |
+| `wsfx wallpaper [图片]` | 换壁纸；不带图片时显示当前这张 |
 | `wsfx panel` | 打开调参面板 |
 | `wsfx log` | 列出运行记录里最近的异常 |
 | `wsfx mark [说明]` | 看到闪烁时在记录里打个记号 |
 
 ## 设置
 
-`~/.config/wsfx/peek.json`，标准 JSON。[config/peek.json](config/peek.json) 列出了所有键和默认值，要改哪项抄哪项。面板改的也是这个文件。下次切换生效，网格大小要 `wsfx restart`。
+`~/.config/wsfx/peek.json`，标准 JSON，按部分分组。[config/peek.json](config/peek.json) 列出了所有设置和默认值，要改哪项抄哪项。面板改的也是这个文件，改动立即或在下次切换时生效；手工修改在下次切换时生效。网格大小要 `wsfx restart`。旧版本写的、所有键都在最外层的文件仍然能读，下次保存时会自动归组。
 
-| 键 | 默认 | 含义 |
+| 设置 | 默认 | 含义 |
 |---|---|---|
-| `gridColumns`、`gridRows` | 5、5 | 网格大小，Rift 的工作区按行排列 |
-| `slideEnabled`、`peekEnabled`、`parallaxEnabled` | 1 | 填 0 分别关掉三个效果 |
-| `windowSlideMs` | 260 | 滑动时长，80–800。填 0 改用整个桌面短距离淡出 |
-| `slideCurve` | `[0.45, 0, 0.25, 1]` | 三次贝塞尔控制点，写法同 CSS 和 Hyprland |
-| `slideGapPoints` | 96 | 工作区之间露出的壁纸宽度，0–800 |
-| `slideOuterGapPoints` | 10 | 滑动画面四周的留边，0–60，与 Rift 的外间距一致 |
-| `switchLeadMs` | 60 | 画面先动多久再让 Rift 切换，0–250 |
-| `startFromOldCapture` | 0 | 1：不等新截图。停顿后再切会快一些（测试机上约 0.1 秒），但新图到达时内容可能跳一下 |
-| `transitionMs`、`transitionDistance` | 160、96 | `windowSlideMs` 为 0 时的淡出效果；`transitionMs` 填 0 两种过渡都关 |
-| `speed`、`dampingRatio` | 1.45、0.78 | 小地图高亮框的弹簧 |
-| `edgeBumpPoints`、`edgeBumpMs`、`edgePeak` | 10、220、0.35 | 撞到网格边缘时的晃动 |
-| `panelOpacity`、`panelBlur` | 55、12 | 面板自己的外观 |
-| `recordWindowMoves` | 0 | 1：记录每次切换时真实窗口的移动，用来查闪烁 |
+| `grid.columns`、`grid.rows` | 5、5 | 网格大小，Rift 的工作区按行排列 |
+| `slide.enabled`、`overview.enabled`、`wallpaper.parallax` | 1 | 填 0 分别关掉三个效果 |
+| `wallpaper.enabled` | 1 | 0：wsfx 不设壁纸 (也就没有视差)，保留 macOS 自己的；滑动画面用它的截图做底 |
+| `slide.durationMs` | 260 | 滑动时长，80–800。填 0 改用整个桌面短距离淡出 |
+| `slide.curve` | `[0.45, 0, 0.25, 1]` | 三次贝塞尔控制点，写法同 CSS 和 Hyprland |
+| `slide.gapPoints` | 96 | 工作区之间露出的壁纸宽度，0–800 |
+| `slide.outerGapPoints` | 10 | 滑动画面四周的留边，0–60，与 Rift 的外间距一致 |
+| `slide.switchLeadMs` | 60 | 画面先动多久再让 Rift 切换，0–250 |
+| `slide.startFromOldCapture` | 0 | 1：不等新截图。停顿后再切会快一些（测试机上约 0.1 秒），但新图到达时内容可能跳一下 |
+| `slide.transitionMs`、`slide.transitionDistance` | 160、96 | `durationMs` 为 0 时的淡出效果；`transitionMs` 填 0 两种过渡都关 |
+| `wallpaper.image` | | 图片路径，`wsfx wallpaper` 和面板会写它 |
+| `wallpaper.zoomPercent` | 112 | 图片放大比例，100–130。多出来的边就是视差能移动的范围 |
+| `overview.highlightSpeed`、`overview.highlightDamping` | 1.45、0.78 | 小地图高亮框的弹簧 |
+| `overview.edgeBumpPoints`、`overview.edgeBumpMs`、`overview.edgePeak` | 10、220、0.35 | 撞到网格边缘时的晃动 |
+| `panel.opacity`、`panel.blur` | 55、12 | 面板自己的外观 |
+| `debug.recordWindowMoves` | 0 | 1：记录每次切换时真实窗口的移动，用来查闪烁 |
 
 ## 结构
 
 | 程序 | 职责 |
 |---|---|
 | `wsfx-switch` | 快捷键运行的小程序，把方向交给 wsfx-peek |
-| `wsfx-peek` | 常驻：决定目标、播放滑动、显示小地图、叫 Rift 切换 |
-| `wsfx-wallpaper` | 桌面壁纸窗口和视差 |
+| `wsfx-peek` | 唯一的常驻程序：画壁纸、决定目标、播放滑动、显示小地图、叫 Rift 切换 |
 | `wsfx-panel` | 调参面板 |
 
 一次切换的过程：wsfx-peek 向 Rift 查当前位置，用当前工作区的画面盖住屏幕并开始滑动，再让 Rift 在下面切换，等真实窗口到位后撤掉画面。不依赖屏幕的判断逻辑在 `Sources/WSCore`，`swift test` 覆盖的是这部分。浮窗外壳 `Sources/FloatKit` 不依赖其他部分。

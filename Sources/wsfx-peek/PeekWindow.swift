@@ -18,6 +18,7 @@ final class PeekWindow {
     /// Same aspect as the screen, so thumbnails are not squashed.
     private let cell: CGSize
     private let shots: WindowShots
+    private let wallpaper: Wallpaper
     var displaySize: CGSize { screen.frame.size }
     private let gap: CGFloat = 8
     private let pad: CGFloat = 16
@@ -28,7 +29,8 @@ final class PeekWindow {
     private var iconLayers: [UInt32: CALayer] = [:]
     private let accent = NSColor(srgbRed: 0x0d / 255, green: 0xb7 / 255, blue: 0xd4 / 255, alpha: 1)
 
-    init(screen: NSScreen, grid: Grid, hold: Double, shots: WindowShots) {
+    init(screen: NSScreen, grid: Grid, hold: Double, shots: WindowShots, wallpaper: Wallpaper) {
+        self.wallpaper = wallpaper
         self.shots = shots
         self.screen = screen
         self.grid = grid
@@ -141,13 +143,13 @@ final class PeekWindow {
 
     /// Each cell shows the part of the wallpaper its workspace shows, dimmed.
     private func updateCellBackgrounds() {
-        guard let info = WallpaperInfo.current() else { return }
-        let key = "\(info.path) \(info.scale)"
-        guard key != wallpaperPath, let image = NSImage(contentsOfFile: info.path),
-              let source = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
+        guard let loaded = wallpaper.current else { return }
+        let key = loaded.key
+        guard key != wallpaperPath,
+              let source = loaded.image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
         wallpaperPath = key
         // One small aspect-filled copy of the enlarged wallpaper, shared by all cells.
-        let scale = CGFloat(info.scale), pixels = screen.backingScaleFactor
+        let scale = loaded.scale, pixels = screen.backingScaleFactor
         let size = CGSize(width: (cell.width * scale * pixels).rounded(), height: (cell.height * scale * pixels).rounded())
         guard let ctx = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8,
                                   bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),

@@ -11,7 +11,6 @@ let package = Package(
         .target(name: "FloatKit", path: "Sources/FloatKit"),
         .target(name: "WSCore", path: "Sources/WSCore"),
         .testTarget(name: "WSCoreTests", dependencies: ["WSCore"]),
-        .executableTarget(name: "wsfx-wallpaper", dependencies: ["WSCore"], path: "Sources/wsfx-wallpaper"),
         .executableTarget(name: "wsfx-peek", dependencies: ["WSCore"], path: "Sources/wsfx-peek"),
     ]
 )

@@ -2,8 +2,22 @@ import AppKit
 import QuartzCore
 import WSCore
 
-// Brief overview of the workspace grid on every switch, like OverviewPeek.qml on Hyprland.
+// The resident program: the wallpaper and its parallax, the workspace slide, and a brief
+// overview of the grid on every switch, like OverviewPeek.qml on Hyprland.
 // usage: wsfx-peek [--hold 0.8]
+//        wsfx-peek --set-wallpaper <image>   write it to the settings and exit
+if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--set-wallpaper" {
+    let path = URL(fileURLWithPath: CommandLine.arguments[2]).path
+    guard NSImage(contentsOfFile: path) != nil else {
+        FileHandle.standardError.write(Data("not an image: \(path)\n".utf8))
+        exit(1)
+    }
+    guard (try? PeekSettings.save(["wallpaperImage": path, "wallpaperEnabled": 1])) == true else {
+        FileHandle.standardError.write(Data("could not write \(PeekSettings.url.path)\n".utf8))
+        exit(1)
+    }
+    exit(0)
+}
 var opts: [String: String] = [:]
 var it = CommandLine.arguments.dropFirst().makeIterator()
 while let a = it.next() { if a.hasPrefix("--") { opts[String(a.dropFirst(2))] = it.next() } }
@@ -15,7 +29,8 @@ app.setActivationPolicy(.accessory)
 guard let screen = NSScreen.main else { exit(1) }
 
 let shots = WindowShots()
-let peek = PeekWindow(screen: screen, grid: grid, hold: hold, shots: shots)
+let wallpaper = Wallpaper(screen: screen, grid: grid)
+let peek = PeekWindow(screen: screen, grid: grid, hold: hold, shots: shots, wallpaper: wallpaper)
 let backend = RiftBackend()
 
 if !CGPreflightScreenCaptureAccess() { _ = CGRequestScreenCaptureAccess() }
@@ -123,28 +138,43 @@ func refresh(all: Bool = false, followUp: Bool = true) {
     refreshQueue.async(execute: work)
 }
 
-let desktopTransition = DesktopTransition(shots: shots, grid: grid)
+let desktopTransition = DesktopTransition(shots: shots, grid: grid, wallpaper: wallpaper)
 let dispatcher = Dispatcher(grid: grid, backend: backend, transition: desktopTransition) { direction in
     peek.bump(direction.rawValue)
     refresh()
 }
+func followActive(animated: Bool, then check: ((Int) -> Void)? = nil) {
+    DispatchQueue.global(qos: .userInitiated).async {
+        guard let active = backend.activeIndex() else { return }
+        DispatchQueue.main.async {
+            wallpaper.move(to: active, animated: animated)
+            check?(active)
+        }
+    }
+}
+
 backend.subscribe {
     // While the dispatcher is switching it reports the end itself; an event then may be for
     // a workspace the presses have already left behind.
+    var check: ((Int) -> Void)?
     if !dispatcher.busy {
         desktopTransition.release()
-        let check = desktopTransition.slideTargetCheck()
-        DispatchQueue.global(qos: .userInitiated).async {
-            guard let active = backend.activeIndex() else { return }
-            DispatchQueue.main.async { check(active) }
-        }
+        check = desktopTransition.slideTargetCheck()
     }
+    wallpaper.reload()
+    followActive(animated: true, then: check)
     refresh()
 }
+followActive(animated: false)
 refresh(all: true)
+
+_ = DistributedNotificationCenter.default().addObserver(
+    forName: .init(PeekSettings.changed), object: nil, queue: .main) { _ in wallpaper.reload() }
 
 // Posted by the dispatcher (or an outside script) with the target index, before Rift switches.
 let gotoObserver = GotoObserver(count: grid.cols * grid.rows) { index in
+    // With the window slide on, the slide starts the wallpaper itself so both leave from the same spot.
+    if !PeekSettings.load().windowSlideEnabled { wallpaper.move(to: index, animated: true) }
     previewRevision += 1
     pendingIndex = index
     peek.preview(index: index)

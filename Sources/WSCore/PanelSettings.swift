@@ -21,22 +21,27 @@ public extension NumberSetting {
     /// How long the picture moves before Rift is asked to switch under it.
     static let switchLead = NumberSetting(key: "switchLeadMs", title: "Switch head start", unit: "ms", range: 0...250, fallback: 60)
 
-    static let panel = [slideMs, slideGap, switchLead]
+    /// How far the wallpaper is enlarged; the margin is what parallax moves through.
+    static let wallpaperZoom = NumberSetting(key: "wallpaperZoomPercent", title: "Zoom (parallax travel)", unit: "%",
+                                             range: 100...130, fallback: 112)
+
+    static let slide = [slideMs, slideGap, switchLead]
 
     /// The panel's own looks.
     static let panelOpacity = NumberSetting(key: "panelOpacity", title: "Background opacity", unit: "%", range: 10...100, fallback: 55)
     static let panelBlur = NumberSetting(key: "panelBlur", title: "Blur radius", unit: "pt", range: 0...60, fallback: 12)
 
     static let appearance = [panelOpacity, panelBlur]
+    static let all = slide + [wallpaperZoom] + appearance
 }
 
 public extension ToggleSetting {
     /// The three effects, each of which can be turned off on its own.
     static let slide = ToggleSetting(key: "slideEnabled", title: "Workspace slide", fallback: true)
     static let peek = ToggleSetting(key: "peekEnabled", title: "Overview map (peek)", fallback: true)
+    /// Off, the macOS wallpaper is left alone and the slide draws a capture of it.
+    static let wallpaper = ToggleSetting(key: "wallpaperEnabled", title: "wsfx wallpaper", fallback: true)
     static let parallax = ToggleSetting(key: "parallaxEnabled", title: "Wallpaper parallax", fallback: true)
-
-    static let features = [slide, peek, parallax]
 
     /// Start a slide from the last captures however old, and swap in new ones as they
     /// arrive, instead of waiting for a capture when they are older than 2 s.
@@ -44,7 +49,7 @@ public extension ToggleSetting {
     /// Log where real windows move around each switch, for chasing flicker.
     static let recordWindowMoves = ToggleSetting(key: "recordWindowMoves", title: "Record window moves (flicker)")
 
-    static let panel = [startFromOldCapture, recordWindowMoves]
+    static let all = [slide, peek, wallpaper, parallax, startFromOldCapture, recordWindowMoves]
 }
 
 /// Control points of the slide's cubic bezier, edited by dragging in the panel.

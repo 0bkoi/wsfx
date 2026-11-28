@@ -15,7 +15,7 @@ Rift's virtual workspaces are treated as a grid (5×5 by default), and moving be
 - **Key presses that keep up.** Pressing again mid-slide turns the camera towards the new target. Rift is sent one switch at a time, and presses that outrun it only move the destination instead of queueing.
 - **Overview map.** A small map of the whole grid with window thumbnails appears on every workspace change, and nudges when you push past an edge.
 - **Parallax wallpaper.** An enlarged wallpaper shifts with your position on the grid.
-- **Settings panel.** A floating translucent panel to switch each effect on or off, drag the curve, and see a timing chart of recent switches.
+- **Settings panel.** A floating translucent panel to switch each effect on or off, drag the curve, pick the wallpaper and its zoom, and see a timing chart of recent switches.
 
 The slide, the map and the parallax can each be turned off.
 
@@ -73,39 +73,42 @@ If wsfx-peek is not running, `wsfx-switch` still switches, just without effects.
 
 | Command | |
 |---|---|
-| `wsfx start` / `stop` / `restart` | wallpaper, overview map and slide |
-| `wsfx wallpaper <image>` | change the wallpaper (remembered) |
+| `wsfx start` / `stop` / `restart` | wallpaper, slide and overview map |
+| `wsfx status` | whether it is running, and which files it reads |
+| `wsfx wallpaper [image]` | change the wallpaper, or print the current one |
 | `wsfx panel` | open the settings panel |
 | `wsfx log` | recent anomalies from the run log |
 | `wsfx mark [note]` | note "I just saw it flicker" in the log |
 
 ## Settings
 
-`~/.config/wsfx/peek.json`, plain JSON. [config/peek.json](config/peek.json) lists every key with its default; copy what you want to change. The panel edits the same file. Changes apply from the next switch, except the grid size, which needs `wsfx restart`.
+`~/.config/wsfx/peek.json`, plain JSON, one object per part. [config/peek.json](config/peek.json) lists every setting with its default; copy what you want to change. The panel edits the same file and its changes apply at once or from the next switch; edits by hand apply from the next switch. The grid size needs `wsfx restart`. Files written by earlier versions, with all keys at the top level, are still read and are regrouped the next time something is saved.
 
-| Key | Default | Meaning |
+| Setting | Default | Meaning |
 |---|---|---|
-| `gridColumns`, `gridRows` | 5, 5 | the grid, read row by row from Rift's workspaces |
-| `slideEnabled`, `peekEnabled`, `parallaxEnabled` | 1 | turn each effect off with 0 |
-| `windowSlideMs` | 260 | slide duration, 80–800. 0 uses a short fade of the whole desktop instead |
-| `slideCurve` | `[0.45, 0, 0.25, 1]` | cubic bezier control points, as in CSS or Hyprland |
-| `slideGapPoints` | 96 | wallpaper shown between workspaces, 0–800 |
-| `slideOuterGapPoints` | 10 | margin around the slide, 0–60; match Rift's outer gap |
-| `switchLeadMs` | 60 | head start of the picture before Rift switches underneath, 0–250 |
-| `startFromOldCapture` | 0 | 1: never wait for a fresh capture. Starts sooner after a pause (about 0.1 s on the test machine), but content may jump as the new image arrives |
-| `transitionMs`, `transitionDistance` | 160, 96 | the fade used when `windowSlideMs` is 0; `transitionMs` 0 disables both transitions |
-| `speed`, `dampingRatio` | 1.45, 0.78 | spring of the highlight on the overview map |
-| `edgeBumpPoints`, `edgeBumpMs`, `edgePeak` | 10, 220, 0.35 | the nudge at the edge of the grid |
-| `panelOpacity`, `panelBlur` | 55, 12 | the panel's own looks |
-| `recordWindowMoves` | 0 | 1: log how real windows move around each switch, to chase flicker |
+| `grid.columns`, `grid.rows` | 5, 5 | the grid, read row by row from Rift's workspaces |
+| `slide.enabled`, `overview.enabled`, `wallpaper.parallax` | 1 | turn each effect off with 0 |
+| `wallpaper.enabled` | 1 | 0: wsfx sets no wallpaper (so no parallax) and your macOS one stays; the slide draws a capture of it |
+| `slide.durationMs` | 260 | slide duration, 80–800. 0 uses a short fade of the whole desktop instead |
+| `slide.curve` | `[0.45, 0, 0.25, 1]` | cubic bezier control points, as in CSS or Hyprland |
+| `slide.gapPoints` | 96 | wallpaper shown between workspaces, 0–800 |
+| `slide.outerGapPoints` | 10 | margin around the slide, 0–60; match Rift's outer gap |
+| `slide.switchLeadMs` | 60 | head start of the picture before Rift switches underneath, 0–250 |
+| `slide.startFromOldCapture` | 0 | 1: never wait for a fresh capture. Starts sooner after a pause (about 0.1 s on the test machine), but content may jump as the new image arrives |
+| `slide.transitionMs`, `slide.transitionDistance` | 160, 96 | the fade used when `durationMs` is 0; `transitionMs` 0 disables both transitions |
+| `wallpaper.image` | | path of the picture; `wsfx wallpaper` and the panel write it |
+| `wallpaper.zoomPercent` | 112 | how far the picture is enlarged, 100–130. The margin is what parallax moves through |
+| `overview.highlightSpeed`, `overview.highlightDamping` | 1.45, 0.78 | spring of the highlight on the overview map |
+| `overview.edgeBumpPoints`, `overview.edgeBumpMs`, `overview.edgePeak` | 10, 220, 0.35 | the nudge at the edge of the grid |
+| `panel.opacity`, `panel.blur` | 55, 12 | the panel's own looks |
+| `debug.recordWindowMoves` | 0 | 1: log how real windows move around each switch, to chase flicker |
 
 ## How it works
 
 | Program | Role |
 |---|---|
 | `wsfx-switch` | what a key binding runs; passes the direction to wsfx-peek |
-| `wsfx-peek` | resident: decides the target, plays the slide, shows the map, tells Rift to switch |
-| `wsfx-wallpaper` | the desktop wallpaper window and its parallax |
+| `wsfx-peek` | the one resident program: draws the wallpaper, decides the target, plays the slide, shows the map, tells Rift to switch |
 | `wsfx-panel` | the settings panel |
 
 A switch: wsfx-peek asks Rift where you are, covers the screen with a picture of that workspace, starts the slide, then has Rift switch underneath, and removes the picture once the real windows are in place. The decisions that do not need a screen live in `Sources/WSCore` and are covered by `swift test`. The floating window shell in `Sources/FloatKit` does not depend on the rest.

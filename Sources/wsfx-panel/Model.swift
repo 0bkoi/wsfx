@@ -2,14 +2,13 @@ import Combine
 import Foundation
 import WSCore
 
-/// Reads and writes `peek.json` and rereads the run log once a second.
+/// Reads and writes the settings file and rereads the run log once a second.
 final class Model: ObservableObject {
-    static let settingsURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config/wsfx/peek.json")
-
     /// Values of the settings the panel lists, by key.
     @Published var numbers: [String: Double] = [:]
     @Published var toggles: [String: Bool] = [:]
     @Published var curve = SlideCurve.fallback
+    @Published var wallpaper: String?
     @Published var switches: [SwitchTimeline] = []
     @Published var error: String?
     private var original: [String: Any] = [:]
@@ -25,16 +24,18 @@ final class Model: ObservableObject {
     private var changes: [String: Any] {
         // Two decimals, written as decimals so the file reads 0.1 rather than 0.1000000000000000055.
         var out: [String: Any] = [SlideCurve.key: curve.map { NSDecimalNumber(string: String(format: "%.2f", $0)) }]
-        for item in NumberSetting.panel + NumberSetting.appearance { out[item.key] = Int(numbers[item.key] ?? item.fallback) }
-        for item in ToggleSetting.features + ToggleSetting.panel { out[item.key] = toggles[item.key] ?? item.fallback ? 1 : 0 }
+        for item in NumberSetting.all { out[item.key] = Int(numbers[item.key] ?? item.fallback) }
+        for item in ToggleSetting.all { out[item.key] = toggles[item.key] ?? item.fallback ? 1 : 0 }
+        if let wallpaper { out["wallpaperImage"] = wallpaper }
         return out
     }
 
     func load() {
         let settings = PeekSettings.load()
-        numbers = Dictionary(uniqueKeysWithValues: (NumberSetting.panel + NumberSetting.appearance).map { ($0.key, settings[$0]) })
-        toggles = Dictionary(uniqueKeysWithValues: (ToggleSetting.features + ToggleSetting.panel).map { ($0.key, settings[$0]) })
+        numbers = Dictionary(uniqueKeysWithValues: NumberSetting.all.map { ($0.key, settings[$0]) })
+        toggles = Dictionary(uniqueKeysWithValues: ToggleSetting.all.map { ($0.key, settings[$0]) })
         curve = settings.curve(SlideCurve.key, fallback: SlideCurve.fallback)
+        wallpaper = settings.wallpaperPath
     }
 
     func save() { write(changes) }
@@ -45,13 +46,11 @@ final class Model: ObservableObject {
     }
 
     private func write(_ values: [String: Any]) {
-        let old = try? Data(contentsOf: Model.settingsURL)
-        guard let new = PeekSettings.updated(old, changes: values) else {
-            error = "peek.json is not valid JSON; nothing was written"
-            return
+        do {
+            error = try PeekSettings.save(values) ? nil : "peek.json is not valid JSON; nothing was written"
+        } catch {
+            self.error = error.localizedDescription
         }
-        do { try new.write(to: Model.settingsURL, options: .atomic); error = nil }
-        catch { self.error = error.localizedDescription }
     }
 
     private func refresh() {

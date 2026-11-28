@@ -1,37 +1,55 @@
 #!/bin/sh
-# wsfx start|stop|restart   — wallpaper parallax + peek overview and slide
-# (Rift should run `wsfx restart` when it starts.)
-# wsfx panel                — settings and switch timings
-# wsfx wallpaper <image>    — change the wallpaper (remembered in ~/.config/wsfx/wallpaper)
+# Controls wsfx-peek, the one resident program. Rift should run `wsfx restart` when it starts.
 self=$(readlink "$0" || echo "$0")   # ~/.local/bin/wsfx is a symlink
 root=$(cd "$(dirname "$self")" && pwd)
-conf=$HOME/.config/wsfx/wallpaper
 
+usage() {
+    cat <<'END'
+usage: wsfx <command>
+  start | stop | restart   wallpaper, workspace slide and overview map
+  status                   whether it is running, and what it reads
+  wallpaper [image]        change the wallpaper, or print the current one
+  panel                    settings and switch timings
+  log                      recent anomalies from the run log
+  mark [note]              note in the log that you just saw a glitch
+END
+}
+
+# wsfx-wallpaper was a process of its own before; stop one left over from then.
 stop() { pkill -x wsfx-wallpaper; pkill -x wsfx-peek; }
-start() {
-    [ -f "$conf" ] || { echo "no wallpaper set: wsfx wallpaper <image>" >&2; exit 1; }
-    nohup "$root/.build/release/wsfx-wallpaper" "$(cat "$conf")" >/tmp/wsfx-wallpaper.log 2>&1 &
-    open "$root/build/wsfx-peek.app"
+start() { open "$root/build/wsfx-peek.app"; }
+
+# The image in the settings file, or in the file earlier versions kept it in.
+wallpaper() {
+    # plutil prints its complaint on stdout, so only use what it says when it succeeds.
+    image=$(plutil -extract wallpaper.image raw -o - "$HOME/.config/wsfx/peek.json" 2>/dev/null) ||
+        image=$(cat "$HOME/.config/wsfx/wallpaper" 2>/dev/null) || image="(none)"
+    echo "$image"
 }
 
 case $1 in
-    start) pgrep -x wsfx-wallpaper >/dev/null || start ;;
+    start) pgrep -x wsfx-peek >/dev/null || start ;;
     stop) stop ;;
     restart) stop; sleep 1; start ;;
+    status)
+        if pgrep -x wsfx-peek >/dev/null; then echo "running"; else echo "not running"; fi
+        echo "settings:  $HOME/.config/wsfx/peek.json"
+        off=$(plutil -extract wallpaper.enabled raw -o - "$HOME/.config/wsfx/peek.json" 2>/dev/null) || off=1
+        echo "wallpaper: $(wallpaper)$([ "$off" = 0 ] && echo " (off)")"
+        echo "run log:   $HOME/Library/Logs/wsfx.log" ;;
     wallpaper)
+        if [ -z "$2" ]; then wallpaper; exit; fi
         [ -f "$2" ] || { echo "not a file: $2" >&2; exit 1; }
-        mkdir -p "$(dirname "$conf")"
-        (cd "$(dirname "$2")" && printf '%s/%s\n' "$PWD" "$(basename "$2")") >"$conf"
-        pkill -x wsfx-wallpaper; sleep 1
-        nohup "$root/.build/release/wsfx-wallpaper" "$(cat "$conf")" >/tmp/wsfx-wallpaper.log 2>&1 &
-        ;;
-    mark) # note "I just saw it flicker" in the log
+        image=$(cd "$(dirname "$2")" && printf '%s/%s' "$PWD" "$(basename "$2")")
+        "$root/.build/release/wsfx-peek" --set-wallpaper "$image" ;;
+    mark)
         shift
         printf '%s MARK %s\n' "$(date '+%m-%d %H:%M:%S.000')" "$*" >>"$HOME/Library/Logs/wsfx.log" ;;
-    panel) # settings and switch timings
+    panel)
         pgrep -x wsfx-panel >/dev/null && exit 0
         nohup "$root/.build/release/wsfx-panel" >/tmp/wsfx-panel.log 2>&1 & ;;
-    log) # recent anomalies
+    log)
         grep -hE 'BOUNCE|MARK|NOT in place|blank capture|skipped' "$HOME"/Library/Logs/wsfx.log* | sort | tail -40 ;;
-    *) echo "usage: wsfx start|stop|restart|wallpaper <image>|mark [note]|log|panel" >&2; exit 2 ;;
+    help | -h | --help) usage ;;
+    *) usage >&2; exit 2 ;;
 esac
