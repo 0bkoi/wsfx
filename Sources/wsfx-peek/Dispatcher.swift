@@ -19,6 +19,8 @@ final class Dispatcher {
         /// Ties the log lines of one press together.
         let number: Int
         let direction: Direction
+        /// Take the focused window along.
+        let move: Bool
         let accepted: Double
     }
 
@@ -34,6 +36,12 @@ final class Dispatcher {
     private var workspaces: [Workspace] = []
     /// Presses that arrived while the query was out.
     private var held: [Press] = []
+    /// Whether the switches under way take a window along, and which one.
+    private var moving = false
+    private var carried: UInt32?
+    /// Switching and moving cannot share the one queued destination: presses of the other
+    /// kind wait until the switches under way are done.
+    private var deferred: [Press] = []
 
     /// A switch is under way, so Rift's change events are our own and may be intermediate.
     var busy: Bool { if case .idle = phase { return false } else { return true } }
@@ -52,13 +60,18 @@ final class Dispatcher {
             DistributedNotificationCenter.default().postNotificationName(
                 .init(SwitchRequest.accepted), object: token, userInfo: nil, deliverImmediately: true)
             self.presses += 1
-            self.accept(Press(number: self.presses, direction: direction, accepted: ProcessInfo.processInfo.systemUptime),
+            self.accept(Press(number: self.presses, direction: direction, move: info["move"] as? Bool ?? false,
+                              accepted: ProcessInfo.processInfo.systemUptime),
                         waited: info["waited"] as? Int ?? 0)
         }
     }
 
     private func accept(_ press: Press, waited: Int) {
-        debugLog("press #\(press.number) \(press.direction.rawValue) waited \(waited)ms")
+        debugLog("press #\(press.number) \(press.move ? "move " : "")\(press.direction.rawValue) waited \(waited)ms")
+        enqueue(press)
+    }
+
+    private func enqueue(_ press: Press) {
         switch phase {
         case .idle:
             // Number keys and the bar switch behind our back: ask rather than remember.
@@ -71,7 +84,8 @@ final class Dispatcher {
         case .querying:
             held.append(press)
         case .arming, .sending:
-            step(press)
+            if deferred.isEmpty && press.move == moving { step(press) }
+            else { deferred.append(press) }
         }
     }
 
@@ -87,7 +101,21 @@ final class Dispatcher {
         let waiting = held
         held = []
         phase = .idle
-        waiting.forEach(step)
+        guard let first = waiting.first else { return }
+        moving = first.move
+        carried = moving ? found.first(where: \.isActive)?.focusedWindow : nil
+        let same = waiting.prefix { $0.move == moving }
+        deferred = Array(waiting.dropFirst(same.count))
+        if moving && carried == nil { debugLog("move dropped: no focused window") }
+        else { same.forEach(step) }
+        // Nothing to send, e.g. every press was at the edge.
+        if case .idle = phase { resume() }
+    }
+
+    private func resume() {
+        let waiting = deferred
+        deferred = []
+        waiting.forEach(enqueue)
     }
 
     /// Moves the target by one press and points the animation at it.
@@ -117,13 +145,15 @@ final class Dispatcher {
             deadline = max(now, accepted + 0.16)
         }
         transition.prepare(press.direction, from: move.from, to: move.to,
-                           source: windows(move.from), target: windows(move.to), deadline: deadline) { [weak self] in
+                           source: windows(move.from), target: windows(move.to), carried: carried,
+                           deadline: deadline) { [weak self] in
             if let arm { self?.ready(arm) }
         }
     }
 
+    /// The window taken along is drawn on its own, not as part of either workspace.
     private func windows(_ index: Int) -> [UInt32] {
-        workspaces.first { $0.index == index }?.windows.map(\.windowID).filter { $0 != 0 } ?? []
+        workspaces.first { $0.index == index }?.windows.map(\.windowID).filter { $0 != 0 && $0 != carried } ?? []
     }
 
     private func ready(_ id: UUID) {
@@ -159,7 +189,7 @@ final class Dispatcher {
                 self.finish(success: success)
             }
         }
-        guard let process = backend.switchProcess(to: target, completion: { success in
+        guard let process = backend.switchProcess(to: target, carrying: carried, completion: { success in
             DispatchQueue.main.async { done(success) }
         }) else { done(false); return }
         // A hung rift-cli must not leave every later press waiting behind it.
@@ -169,5 +199,6 @@ final class Dispatcher {
     private func finish(success: Bool) {
         phase = .idle
         transition.settled(success: success)
+        if success { resume() } else { deferred = [] }
     }
 }

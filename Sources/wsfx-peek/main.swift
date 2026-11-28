@@ -37,8 +37,44 @@ var reconciliation: DispatchWorkItem?
 var queuedRefresh: DispatchWorkItem?
 
 var followUps: [DispatchWorkItem] = []
+var stubbornSizes: [UInt32: CGSize] = [:]                   // main thread only
+var retileCheck: DispatchWorkItem?
+
+// Asked a little after a change: Rift re-tiles after it announces one, and a window
+// still being resized takes a second or more to capture. Kept apart from `refresh`
+// so that such a capture never holds up the overview.
+func captureRetiled() {
+    retileCheck?.cancel()
+    let item = DispatchWorkItem {
+        DispatchQueue.global(qos: .utility).async {
+            let ws = backend.workspaces()
+            DispatchQueue.main.async {
+                guard !ws.isEmpty else { return }
+                let windows = ws.flatMap(\.windows)
+                let captured = Dictionary(windows.compactMap { w in shots[w.windowID].map { (w.windowID, $0.size) } }) { a, _ in a }
+                let stale = staleOffScreen(ws, captured: captured, stubborn: stubbornSizes)
+                guard !stale.isEmpty else { return }
+                shots.setWorkspaces(ws)
+                // Sharp enough for a slide that starts from the cache.
+                let scale = PeekSettings.load()[.startFromOldCapture] ? NSScreen.main?.backingScaleFactor ?? 1 : 1
+                shots.refresh(stale.map(\.windowID), scale: scale, done: { new in
+                    for window in stale {
+                        guard let shot = new[window.windowID] else { continue }
+                        stubbornSizes[window.windowID] = sameSize(shot.size, window.frame.size) ? nil : window.frame.size
+                    }
+                    debugLog("captured stale off-screen windows \(new.count)/\(stale.count) "
+                             + new.map { "\($0.key)=\(Int($0.value.size.width))x\(Int($0.value.size.height))" }.joined(separator: ","))
+                    peek.show(shots.workspaces, updateHighlight: false, flash: false)
+                })
+            }
+        }
+    }
+    retileCheck = item
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: item)
+}
 
 func refresh(all: Bool = false, followUp: Bool = true) {
+    captureRetiled()
     generation += 1
     let revision = previewRevision
     let mine = generation

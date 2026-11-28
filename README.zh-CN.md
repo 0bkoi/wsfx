@@ -11,6 +11,7 @@
 把 Rift 的虚拟工作区看作一张网格（默认 5×5），在相邻工作区之间切换就像在上面移动镜头。
 
 - **整屏滑动**：两个工作区的窗口朝移动方向滑动，中间露出一段壁纸。时长、间距和贝塞尔曲线可调。
+- **带着窗口走**：把聚焦的窗口带到相邻工作区。它留在屏幕上，背景的工作区滑动，它平滑地移到新位置和大小，那边的窗口同时让出位置。
 - **连按跟得上**：滑动途中再按，镜头直接转向新目标。同一时间只叫 Rift 切换一次，来不及处理的按键只改变目的地，不排队。
 - **总览小地图**：每次工作区变化时弹出整张网格和窗口缩略图，撞到边界时晃一下。
 - **壁纸视差**：放大的壁纸随你在网格里的位置平移。
@@ -23,9 +24,10 @@
 ## 先说清楚
 
 - 滑动画面用的是窗口的**静态截图**（ScreenCaptureKit），这段时间里视频和动画是停住的。
-- 只有交给 `wsfx-switch` 的四个相邻方向快捷键有滑动。数字键直跳、点状态栏切换只更新小地图和壁纸。
+- 只有交给 `wsfx-switch` 的相邻方向快捷键 (带不带窗口都行) 有滑动。数字键直跳、点状态栏切换只更新小地图和壁纸。
 - 只处理**主显示器**，多显示器没有测过。
-- wsfx 不负责把窗口移到别的工作区，用 Rift 自己的命令。
+- 带走的窗口改变大小时，先按原大小显示旧截图，新截图到了再换上。
+- 在 Rift 0.8.5 上测试：带着窗口走之后，留下的窗口要等你回到那个工作区才改尺寸。这是 Rift 的行为，wsfx 不处理。
 - 用到了 **SkyLight 私有接口**（读取窗口位置、面板模糊），macOS 更新后可能失效。
 - 只在一台机器上开发和测试过：Apple Silicon、macOS 15.7、Rift 0.8.5 的一个分支。只用到 `rift-cli query workspaces`、`execute workspace switch` 和 `subscribe`。
 
@@ -58,6 +60,11 @@ default_workspace_count = 25   # 列数 × 行数
 "Meta + Ctrl + L" = { exec = ["/path/to/wsfx/.build/release/wsfx-switch", "right"] }
 "Meta + Ctrl + K" = { exec = ["/path/to/wsfx/.build/release/wsfx-switch", "up"] }
 "Meta + Ctrl + J" = { exec = ["/path/to/wsfx/.build/release/wsfx-switch", "down"] }
+# 加上 "move" 就带着聚焦的窗口走
+"Meta + Ctrl + Shift + H" = { exec = ["/path/to/wsfx/.build/release/wsfx-switch", "move", "left"] }
+"Meta + Ctrl + Shift + L" = { exec = ["/path/to/wsfx/.build/release/wsfx-switch", "move", "right"] }
+"Meta + Ctrl + Shift + K" = { exec = ["/path/to/wsfx/.build/release/wsfx-switch", "move", "up"] }
+"Meta + Ctrl + Shift + J" = { exec = ["/path/to/wsfx/.build/release/wsfx-switch", "move", "down"] }
 ```
 
 wsfx-peek 没有运行时，`wsfx-switch` 照样切换，只是没有效果。

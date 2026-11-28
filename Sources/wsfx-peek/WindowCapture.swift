@@ -74,6 +74,26 @@ enum WindowCapture {
         }
     }
 
+    /// The window body alone, at the size it has now. Used for a window just resized,
+    /// where the shadowed capture above would have to guess where the body is.
+    static func body(_ id: UInt32, size: CGSize, scale: CGFloat) async -> CGImage? {
+        guard let window = await catalog.matching([id]).first else { return nil }
+        let config = SCStreamConfiguration()
+        config.width = max(1, Int((size.width * scale).rounded()))
+        config.height = max(1, Int((size.height * scale).rounded()))
+        config.scalesToFit = true
+        config.preservesAspectRatio = false
+        config.captureResolution = scale > 1 ? .best : .nominal
+        config.ignoreGlobalClipSingleWindow = true
+        config.ignoreShadowsSingleWindow = true
+        config.showsCursor = false
+        let filter = SCContentFilter(desktopIndependentWindow: window)
+        guard let image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        else { return nil }
+        let ready = displayReady(image)
+        return isBlank(ready) ? nil : ready
+    }
+
     private static func capture(_ window: SCWindow, scale requested: CGFloat,
                                 capturedAt: TimeInterval) async -> WindowShot? {
         guard let bounds = WindowShots.windowBounds(window.windowID), bounds.width >= 1, bounds.height >= 1 else {

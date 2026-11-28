@@ -43,9 +43,10 @@ final class DesktopTransition {
     }
 
     /// Shows the move from workspace `from` to `to`. `ready` is called once Rift may switch
-    /// underneath, possibly never if a later call replaces this one.
+    /// underneath, possibly never if a later call replaces this one. `carried` is a window
+    /// moving along; it is in neither `source` nor `target`.
     func prepare(_ direction: Direction, from: Int, to: Int, source: [UInt32], target: [UInt32],
-                 deadline: Double?, ready: @escaping () -> Void) {
+                 carried: UInt32?, deadline: Double?, ready: @escaping () -> Void) {
         pending = true
         // The way the content moves: towards a target on the left, it moves right.
         let vector: CGPoint = switch direction {
@@ -67,7 +68,7 @@ final class DesktopTransition {
         let rect = CGRect(x: frame.minX, y: primary.frame.maxY - frame.maxY, width: frame.width, height: frame.height)
         if (config["windowSlideMs"] ?? 0) > 0 {
             windowSlide.begin(screen: screen, rect: rect, from: from, to: to, settings: config,
-                              source: source, target: target, deadline: deadline, ready: ready)
+                              source: source, target: target, carried: carried, deadline: deadline, ready: ready)
             return
         }
         windowSlide.cancel()

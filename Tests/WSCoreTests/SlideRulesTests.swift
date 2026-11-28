@@ -1,3 +1,4 @@
+import CoreGraphics
 import Testing
 @testable import WSCore
 
@@ -34,4 +35,27 @@ import Testing
     #expect(acceptsCapture(newScale: 2, oldScale: 2, keepSharp: true))
     #expect(acceptsCapture(newScale: 1, oldScale: 2, keepSharp: false))
     #expect(acceptsCapture(newScale: 1, oldScale: nil, keepSharp: true))
+}
+
+@Test func moveTakesTheFocusedWindow() {
+    func window(_ id: UInt32, focused: Bool) -> WindowInfo {
+        WindowInfo(frame: .zero, bundleID: nil, windowID: id, isFocused: focused)
+    }
+    let two = Workspace(index: 0, isActive: true, windows: [window(1, focused: false), window(2, focused: true)])
+    #expect(two.focusedWindow == 2)
+    #expect(Workspace(index: 0, isActive: true, windows: [window(1, focused: false)]).focusedWindow == nil)
+}
+
+@Test func offScreenCapturesThatNoLongerFitTheirTileAreTakenAgain() {
+    func window(_ id: UInt32, width: CGFloat) -> WindowInfo {
+        WindowInfo(frame: CGRect(x: 0, y: 0, width: width, height: 100), bundleID: nil, windowID: id)
+    }
+    let full = CGSize(width: 100, height: 100), half = CGSize(width: 50, height: 100)
+    // 1 was captured while squeezed to half, 2 fits, 3 is on screen, 4 was never captured,
+    // 5 does not fill its tile and has been tried.
+    let now = [Workspace(index: 0, isActive: false, windows: [window(1, width: 100), window(2, width: 100),
+                                                              window(4, width: 100), window(5, width: 100)]),
+               Workspace(index: 1, isActive: true, windows: [window(3, width: 100)])]
+    let captured: [UInt32: CGSize] = [1: half, 2: full, 3: half, 5: half]
+    #expect(staleOffScreen(now, captured: captured, stubborn: [5: full]).map(\.windowID) == [1, 4])
 }

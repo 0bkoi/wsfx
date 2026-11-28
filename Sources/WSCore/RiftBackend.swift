@@ -47,7 +47,8 @@ public final class RiftBackend: WorkspaceBackend {
                       let s = f["size"] as? [String: Double] else { return nil }
                 let rect = CGRect(x: o["x"] ?? 0, y: o["y"] ?? 0, width: s["width"] ?? 0, height: s["height"] ?? 0)
                 return WindowInfo(frame: rect, bundleID: win["bundle_id"] as? String,
-                                  windowID: UInt32(win["window_server_id"] as? Int ?? 0))
+                                  windowID: UInt32(win["window_server_id"] as? Int ?? 0),
+                                  isFocused: (win["is_focused"] as? Bool) == true)
             }
             return Workspace(index: index, isActive: (w["is_active"] as? Bool) == true, windows: frames)
         }
@@ -62,12 +63,15 @@ public final class RiftBackend: WorkspaceBackend {
         return list.first { ($0["is_active"] as? Bool) == true }?["index"] as? Int
     }
 
-    /// Starts switching to `index`; `completion` is called off the main queue.
+    /// Starts switching to `index`, taking `window` along if given; `completion` is called
+    /// off the main queue.
     @discardableResult
-    public func switchProcess(to index: Int, completion: ((Bool) -> Void)? = nil) -> Process? {
+    public func switchProcess(to index: Int, carrying window: UInt32? = nil,
+                              completion: ((Bool) -> Void)? = nil) -> Process? {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: cli)
-        p.arguments = ["execute", "workspace", "switch", String(index)]
+        p.arguments = window.map { ["execute", "workspace", "move-window", "--follow", String(index), String($0)] }
+            ?? ["execute", "workspace", "switch", String(index)]
         p.standardOutput = FileHandle.nullDevice
         if let completion { p.terminationHandler = { completion($0.terminationStatus == 0) } }
         do { try p.run() } catch { return nil }

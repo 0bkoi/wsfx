@@ -14,10 +14,22 @@ public struct Workspace {
     public let index: Int
     public let isActive: Bool
     public let windows: [WindowInfo]
+
+    public init(index: Int, isActive: Bool, windows: [WindowInfo]) {
+        self.index = index; self.isActive = isActive; self.windows = windows
+    }
+
+    /// The window a "move to workspace" takes along.
+    public var focusedWindow: UInt32? { windows.first { $0.isFocused && $0.windowID != 0 }?.windowID }
 }
 
 public struct WindowInfo {
     public let frame: CGRect
     public let bundleID: String?
     public let windowID: UInt32
+    public let isFocused: Bool
+
+    public init(frame: CGRect, bundleID: String?, windowID: UInt32, isFocused: Bool = false) {
+        self.frame = frame; self.bundleID = bundleID; self.windowID = windowID; self.isFocused = isFocused
+    }
 }

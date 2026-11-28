@@ -11,6 +11,7 @@ Hyprland-style workspace effects for the [Rift](https://github.com/acsandmann/ri
 Rift's virtual workspaces are treated as a grid (5×5 by default), and moving between neighbours looks like moving a camera over it.
 
 - **Workspace slide.** The windows of both workspaces slide in the direction you move, with a gap of wallpaper between them. The duration, gap and bezier curve are adjustable.
+- **Moving a window along.** The focused window can be taken to a neighbouring workspace: it stays on screen while the workspaces slide, and glides to its new place and size as the windows there make room.
 - **Key presses that keep up.** Pressing again mid-slide turns the camera towards the new target. Rift is sent one switch at a time, and presses that outrun it only move the destination instead of queueing.
 - **Overview map.** A small map of the whole grid with window thumbnails appears on every workspace change, and nudges when you push past an edge.
 - **Parallax wallpaper.** An enlarged wallpaper shifts with your position on the grid.
@@ -23,9 +24,10 @@ The slide, the map and the parallax can each be turned off.
 ## What to expect
 
 - The slide draws **still images** of your windows (taken with ScreenCaptureKit), so video and animations pause for its duration.
-- The slide plays for the four neighbour bindings handled by `wsfx-switch`. Jumping to a workspace by number, or from a status bar, updates the map and wallpaper without a slide.
+- The slide plays for the neighbour bindings handled by `wsfx-switch`, with or without a window. Jumping to a workspace by number, or from a status bar, updates the map and wallpaper without a slide.
 - Only the **main display** is handled. Multiple displays are untested.
-- wsfx does not move windows between workspaces; use Rift's own commands for that.
+- While a moved window changes size, its old capture is shown at its own size until a new one arrives.
+- Tested with Rift 0.8.5: after a move-and-follow, the windows left behind are only resized when you return to their workspace. That is Rift's behaviour, not something wsfx changes.
 - It uses **private SkyLight calls** (window positions, panel blur), which a macOS update may break.
 - Developed and tested on one machine: macOS 15.7 on Apple Silicon, with a fork of Rift 0.8.5. Only `rift-cli query workspaces`, `execute workspace switch` and `subscribe` are used.
 
@@ -58,6 +60,11 @@ default_workspace_count = 25   # columns × rows
 "Meta + Ctrl + L" = { exec = ["/path/to/wsfx/.build/release/wsfx-switch", "right"] }
 "Meta + Ctrl + K" = { exec = ["/path/to/wsfx/.build/release/wsfx-switch", "up"] }
 "Meta + Ctrl + J" = { exec = ["/path/to/wsfx/.build/release/wsfx-switch", "down"] }
+# With "move", the focused window comes along.
+"Meta + Ctrl + Shift + H" = { exec = ["/path/to/wsfx/.build/release/wsfx-switch", "move", "left"] }
+"Meta + Ctrl + Shift + L" = { exec = ["/path/to/wsfx/.build/release/wsfx-switch", "move", "right"] }
+"Meta + Ctrl + Shift + K" = { exec = ["/path/to/wsfx/.build/release/wsfx-switch", "move", "up"] }
+"Meta + Ctrl + Shift + J" = { exec = ["/path/to/wsfx/.build/release/wsfx-switch", "move", "down"] }
 ```
 
 If wsfx-peek is not running, `wsfx-switch` still switches, just without effects.

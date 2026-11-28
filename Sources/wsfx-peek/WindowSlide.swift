@@ -10,6 +10,10 @@ import WSCore
 /// The panel draws the whole scene — wallpaper, desktop icons, then window captures —
 /// so it replaces the real windows in one step and hands back in one step. Splitting
 /// that across two windows doubled every shadow while both were up.
+///
+/// A window moved to the other workspace is drawn above the canvas, fixed to the screen,
+/// and glides to wherever Rift puts it. It and the windows making room for it are drawn
+/// as `WindowPicture`s, which can change size.
 final class WindowSlide {
     private let panel: NSPanel
     private let shots: WindowShots
@@ -26,6 +30,19 @@ final class WindowSlide {
     /// Canvas origin = top-left of workspace 0's area; moved as a whole.
     private let world = CALayer()
     private var windowLayers: [UInt32: CALayer] = [:]
+    /// The window moving along.
+    private var carried: UInt32?
+    private var pictures: [UInt32: WindowPicture] = [:]
+    /// Resized windows still to be captured again, by when their size last changed,
+    /// and the ones being captured.
+    private var stale: [UInt32: CFTimeInterval] = [:]
+    private var capturing: Set<UInt32> = []
+    /// Windows that have changed size: a background refresh may have caught them half drawn.
+    private var resizing: Set<UInt32> = []
+    /// Where real windows have been seen since a move re-tiled them; overrides Rift's cached frames.
+    private var live: [UInt32: CGRect] = [:]
+    /// When one of them last moved, or Rift confirmed; the handoff waits for a short rest.
+    private var lastMoved: CFTimeInterval = 0
     private var cells: Set<Int> = []
     private var token: UUID?
     private var confirmed = false
@@ -121,6 +138,13 @@ final class WindowSlide {
         wallpaperLayer.removeAllAnimations()
         for layer in windowLayers.values { layer.removeFromSuperlayer() }
         windowLayers = [:]
+        carried = nil
+        for picture in pictures.values { picture.layer.removeFromSuperlayer() }
+        pictures = [:]
+        stale = [:]
+        capturing = []
+        resizing = []
+        live = [:]
         cells = []
         motion = nil
         shots.sharp = []
@@ -167,17 +191,24 @@ final class WindowSlide {
         // Rift was queried for this switch; prefer its lists for the two ends of the slide.
         for id in sourceIDs { if let m = members[id] { members[id] = (m.frame, sourceIndex) } }
         for id in targetIDs { if let m = members[id] { members[id] = (m.frame, targetIndex) } }
+        if let carried { members[carried] = nil }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         var seen = Set<UInt32>()
         let ranks = WindowShots.stackingRanks()
         for (id, m) in members where cells.contains(m.workspace) {
             guard let shot = shots[id] else { continue }
-            let (col, row) = cell(m.workspace)
-            let rect = windowRect(tile: m.frame, captured: shot.size)
-            let x = rect.minX - area.minX + CGFloat(col) * stride.width
-            let y = rect.minY - area.minY + CGFloat(row) * stride.height
-            let size = rect.size
+            let rect = live[id] ?? windowRect(tile: m.frame, captured: shot.size)
+            seen.insert(id)
+            if carried != nil && targetIDs.contains(id) {
+                windowLayers.removeValue(forKey: id)?.removeFromSuperlayer()
+                let picture = picture(id, in: world)
+                picture.layer.zPosition = ranks[id] ?? 0
+                if !resizing.contains(id) { picture.show(shot.content, size: shot.size) }
+                picture.place(canvasFrame(rect, workspace: m.workspace))
+                continue
+            }
+            pictures.removeValue(forKey: id)?.layer.removeFromSuperlayer()
             let layer = windowLayers[id] ?? {
                 let l = CALayer()
                 l.actions = ["contents": NSNull(), "position": NSNull(), "bounds": NSNull()]
@@ -187,24 +218,128 @@ final class WindowSlide {
             }()
             layer.contents = shot.image
             layer.zPosition = ranks[id] ?? 0
-            // Layers are bottom-left based: the canvas y axis points down, so it is negated.
-            layer.frame = CGRect(x: x - shot.left, y: -(y + size.height + shot.bottom),
-                                 width: size.width + shot.left + shot.right,
-                                 height: size.height + shot.top + shot.bottom)
-            seen.insert(id)
+            layer.frame = canvasFrame(rect, shot: shot, workspace: m.workspace)
         }
         for (id, layer) in windowLayers where !seen.contains(id) {
             layer.removeFromSuperlayer()
             windowLayers[id] = nil
         }
+        for (id, picture) in pictures where id != carried && !seen.contains(id) {
+            picture.layer.removeFromSuperlayer()
+            pictures[id] = nil
+        }
+        if let carried, let shot = shots[carried], let rect = live[carried], let root = panel.contentView?.layer {
+            let picture = picture(carried, in: root)
+            if !resizing.contains(carried) { picture.show(shot.content, size: shot.size) }
+            picture.place(screenFrame(rect))
+        }
         CATransaction.commit()
+    }
+
+    private func picture(_ id: UInt32, in parent: CALayer) -> WindowPicture {
+        if let old = pictures[id] {
+            if old.layer.superlayer !== parent { parent.addSublayer(old.layer) }
+            return old
+        }
+        let new = WindowPicture()
+        parent.addSublayer(new.layer)
+        pictures[id] = new
+        return new
+    }
+
+    /// Where a window body at `rect` on workspace `index` lies on the canvas.
+    private func canvasFrame(_ rect: CGRect, workspace index: Int) -> CGRect {
+        let (col, row) = cell(index)
+        let x = rect.minX - area.minX + CGFloat(col) * stride.width
+        let y = rect.minY - area.minY + CGFloat(row) * stride.height
+        // Layers are bottom-left based: the canvas y axis points down, so it is negated.
+        return CGRect(x: x, y: -(y + rect.height), width: rect.width, height: rect.height)
+    }
+
+    /// The same, shadow margins of its capture included.
+    private func canvasFrame(_ rect: CGRect, shot: WindowShot, workspace index: Int) -> CGRect {
+        let body = canvasFrame(rect, workspace: index)
+        return CGRect(x: body.minX - shot.left, y: body.minY - shot.bottom,
+                      width: body.width + shot.left + shot.right, height: body.height + shot.top + shot.bottom)
+    }
+
+    /// Where the carried window lies; it does not move with the canvas.
+    private func screenFrame(_ rect: CGRect) -> CGRect {
+        CGRect(x: rect.minX - crop.minX, y: viewport.height - (rect.maxY - crop.minY),
+               width: rect.width, height: rect.height)
+    }
+
+    // MARK: Following a re-tile
+
+    /// A move changes the layout it lands in, and only the real windows say how. Watch
+    /// them under the panel and move their pictures after them.
+    private func follow(_ id: UUID, curve: [Double]) {
+        guard token == id, let carried, let screen = NSScreen.screens.first else { return }
+        let onScreen = CGRect(origin: .zero, size: screen.frame.size)
+        let frames = shots.layout()
+        let now = CACurrentMediaTime()
+        for window in targetIDs + [carried] {
+            // Parked windows have not arrived yet.
+            guard let bounds = WindowShots.windowBounds(window), isShowing(bounds, on: onScreen),
+                  let shot = shots[window] else { continue }
+            guard let drawn = live[window] ?? frames[window].map({ windowRect(tile: $0.frame, captured: shot.size) })
+            else { continue }
+            let resized = abs(bounds.width - drawn.width) >= 1 || abs(bounds.height - drawn.height) >= 1
+            if !resized, abs(bounds.minX - drawn.minX) < 1, abs(bounds.minY - drawn.minY) < 1 { continue }
+            live[window] = bounds
+            lastMoved = now
+            if resized {
+                stale[window] = now
+                resizing.insert(window)
+            }
+            pictures[window]?.glide(to: window == carried ? screenFrame(bounds) : canvasFrame(bounds, workspace: targetIndex),
+                                    duration: glideTime(), timing: timing(curve))
+            endTime = max(endTime, now + glideTime())
+        }
+        // Give the app a moment to draw at its new size, then fetch that.
+        for (window, since) in stale where now - since >= 0.04 && !capturing.contains(window) {
+            recapture(window, token: id)
+        }
+        finishIfDone(id)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.016) { self.follow(id, curve: curve) }
+    }
+
+    /// Resizing takes what is left of the slide, so both come to rest together.
+    private func glideTime() -> Double { max(endTime - CACurrentMediaTime(), 0.16) }
+
+    private func timing(_ curve: [Double]) -> CAMediaTimingFunction {
+        CAMediaTimingFunction(controlPoints: Float(curve[0]), Float(curve[1]), Float(curve[2]), Float(curve[3]))
+    }
+
+    private func recapture(_ window: UInt32, token id: UUID) {
+        guard let size = live[window]?.size else { return }
+        let asked = stale.removeValue(forKey: window)
+        capturing.insert(window)
+        let scale = backingScale, started = CACurrentMediaTime()
+        Task(priority: .userInitiated) { @MainActor in
+            let image = await WindowCapture.body(window, size: size, scale: scale)
+            let took = Int((CACurrentMediaTime() - started) * 1000)
+            guard self.token == id else {
+                debugLog("window slide redraw id=\(window) \(took)ms, too late")
+                return
+            }
+            self.capturing.remove(window)
+            debugLog("window slide redraw id=\(window) \(took)ms\(image == nil ? " failed" : "")")
+            // Resized again meanwhile: the newer size is asked for next.
+            if let image, self.stale[window] == nil || asked == nil {
+                self.pictures[window]?.fade(to: image, size: size, duration: max(self.endTime - CACurrentMediaTime(), 0.08))
+                self.endTime = max(self.endTime, CACurrentMediaTime() + 0.08)
+            }
+        }
     }
 
     // MARK: Switching
 
     func begin(screen: NSScreen, rect: CGRect, from: Int, to index: Int, settings: PeekSettings,
-               source: [UInt32], target: [UInt32], deadline: Double?, ready: @escaping () -> Void) {
-        let continuing = visible && panel.isVisible
+               source: [UInt32], target: [UInt32], carried window: UInt32?, deadline: Double?,
+               ready: @escaping () -> Void) {
+        // A turn can only reuse the canvas if the same window (or none) is coming along.
+        let continuing = visible && panel.isVisible && window == carried
         // Position as drawn, so a turn never jumps; the speed comes from the move's own math,
         // whose clock runs a few ms off the render server's.
         let elapsed = CACurrentMediaTime() - motionStart
@@ -256,9 +391,17 @@ final class WindowSlide {
         departing = departingWindows(previous: departing, previousTarget: targetIDs, source: source,
                                      target: target, continuing: continuing)
         targetIDs = target
+        if !continuing, let window, let bounds = WindowShots.windowBounds(window) {
+            carried = window
+            live[window] = bounds
+        }
+        let along = carried.map { [$0] } ?? []
+        // What has to be on screen before the picture can replace it.
+        let outgoing = source + along
+        lastMoved = begunAt
         backingScale = screen.backingScaleFactor
         let scale = backingScale
-        shots.sharp = Set(sourceIDs + targetIDs)
+        shots.sharp = Set(sourceIDs + targetIDs + along)
         let base = settings[.slideMs] / 1000
         let start = continuing ? current : camera(sourceIndex)
         let end = camera(index)
@@ -268,7 +411,7 @@ final class WindowSlide {
             : Motion(from: start, to: end, duration: base, curve: curve)
         let duration = next.duration
         if settings[.recordWindowMoves] {
-            recorder.record(Array(Set(source + target)).filter { $0 != 0 }, seconds: duration + 1,
+            recorder.record(Array(Set(source + target + along)).filter { $0 != 0 }, seconds: duration + 1,
                             label: "\(sourceIndex) -> \(index)")
         }
 
@@ -308,6 +451,7 @@ final class WindowSlide {
                 }
             }
             // Hidden windows keep their last buffer; pick up anything newer for the target.
+            follow(id, curve: curve)
             let missing = target.filter { shots[$0] == nil }
             if !missing.isEmpty {
                 shots.refresh(missing, scale: scale, accept: { self.token == id && !self.confirmed })
@@ -325,7 +469,7 @@ final class WindowSlide {
         if continuing {
             run()
             debugLog("window slide retarget -> \(index)")
-        } else if source.allSatisfy({ id in
+        } else if outgoing.allSatisfy({ id in
             guard let shot = shots[id] else { return false }
             return settings[.startFromOldCapture] || ProcessInfo.processInfo.systemUptime - shot.capturedAt <= 2
         }) {
@@ -333,21 +477,21 @@ final class WindowSlide {
             // An idle workspace may have changed since its last snapshot.
             // Present recent snapshots first so ScreenCaptureKit and
             // WindowServer are not servicing a new capture while we arm the overlay.
-            let age = source.compactMap { shots[$0]?.capturedAt }.min()
+            let age = outgoing.compactMap { shots[$0]?.capturedAt }.min()
                 .map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0
             run()
-            if !source.isEmpty {
-                shots.refresh(source, scale: scale, accept: { self.token == id }) { new in
-                    debugLog("window slide fresh source +\(self.sinceBegin)ms \(new.count)/\(source.count)")
+            if !outgoing.isEmpty {
+                shots.refresh(outgoing, scale: scale, accept: { self.token == id }) { new in
+                    debugLog("window slide fresh source +\(self.sinceBegin)ms \(new.count)/\(outgoing.count)")
                 }
             }
             debugLog("window slide started from cache" + (age > 2 ? ", old \(Int(age))s" : ""))
         } else {
             let expires = deadline ?? (ProcessInfo.processInfo.systemUptime + budget)
-            WindowShots.capture(source, scale: scale) { fresh in
+            WindowShots.capture(outgoing, scale: scale) { fresh in
                 guard self.token == id else { return }
                 guard !self.confirmed, ProcessInfo.processInfo.systemUptime < expires,
-                      source.allSatisfy({ fresh[$0] != nil }) else {
+                      outgoing.allSatisfy({ fresh[$0] != nil }) else {
                     self.cancel()
                     ready()
                     debugLog("window slide skipped: outgoing capture late or unavailable")
@@ -368,13 +512,16 @@ final class WindowSlide {
     func confirm() {
         guard let id = token, !confirmed else { return }
         confirmed = true
+        lastMoved = CACurrentMediaTime()
         debugLog("window slide confirmed +\(sinceBegin)ms")
         guard visible else {
             debugLog("window slide skipped: switched before the animation was ready")
             cancel()
             return
         }
-        refreshTarget(token: id)
+        // A window still being resized takes about a second to capture, so a move
+        // hands back on what the real windows do (see `follow`) instead.
+        if carried == nil { refreshTarget(token: id) }
     }
 
     /// Windows coming back on screen may still show a stale or blank buffer (terminals
@@ -405,11 +552,16 @@ final class WindowSlide {
     }
 
     private func finishIfDone(_ id: UUID) {
-        guard token == id, confirmed, refreshedAfterConfirm, CACurrentMediaTime() >= endTime - 0.001 else { return }
-        // The refresh loop asks again every 33 ms while the windows are still moving.
+        // A re-tiled window may move more than once: a move waits for them to rest.
+        // It also gives the redrawn captures a while to arrive, but not for ever.
+        let rest = CACurrentMediaTime() - lastMoved
+        let settled = carried == nil ? refreshedAfterConfirm
+            : rest >= 0.1 && (stale.isEmpty && capturing.isEmpty || rest >= 0.3)
+        guard token == id, confirmed, settled, CACurrentMediaTime() >= endTime - 0.001 else { return }
+        // The refresh loop (or `follow`) asks again while the windows are still moving.
         if let screen = NSScreen.screens.first {
             // A closed window has no bounds and is not waited for.
-            let inPlace = windowsInPlace(arriving: targetIDs.compactMap { WindowShots.windowBounds($0) },
+            let inPlace = windowsInPlace(arriving: (targetIDs + (carried.map { [$0] } ?? [])).compactMap { WindowShots.windowBounds($0) },
                                          departing: departing.compactMap { WindowShots.windowBounds($0) },
                                          screen: CGRect(origin: .zero, size: screen.frame.size))
             let late = CACurrentMediaTime() - endTime

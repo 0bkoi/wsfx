@@ -2,8 +2,8 @@ import Foundation
 
 /// Names shared by the key press client and the resident process that acts on it.
 public enum SwitchRequest {
-    /// Client → resident: `object` is a token, `userInfo` has `direction`, `waited`
-    /// (ms since the key press) and `expires` (system uptime).
+    /// Client → resident: `object` is a token, `userInfo` has `direction`, `move` (take the
+    /// focused window along), `waited` (ms since the key press) and `expires` (system uptime).
     public static let press = "io.github.0bkoi.wsfx.press"
     /// Resident → client, same token: the press is taken care of.
     public static let accepted = "io.github.0bkoi.wsfx.accepted"
