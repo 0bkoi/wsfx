@@ -15,6 +15,12 @@ public struct PeekSettings {
     private static let places: [String: (group: String, name: String)] = [
         "gridColumns": ("grid", "columns"), "gridRows": ("grid", "rows"),
         "slideEnabled": ("slide", "enabled"), "slideEffect": ("slide", "effect"), "windowSlideMs": ("slide", "durationMs"), "slideCurve": ("slide", "curve"),
+        "dissolveMs": ("dissolve", "durationMs"), "dissolveCurve": ("dissolve", "curve"),
+        "blindsMs": ("blinds", "durationMs"), "blindsCurve": ("blinds", "curve"),
+        "blindsSlats": ("blinds", "slats"), "blindsDirection": ("blinds", "direction"),
+        "coverMs": ("cover", "durationMs"), "coverCurve": ("cover", "curve"),
+        "circleMs": ("circle", "durationMs"), "circleCurve": ("circle", "curve"), "circleOrigin": ("circle", "origin"),
+        "cubeMs": ("cube", "durationMs"), "cubeCurve": ("cube", "curve"),
         "slideGapPoints": ("slide", "gapPoints"),
         "switchLeadMs": ("slide", "switchLeadMs"), "startFromOldCapture": ("slide", "startFromOldCapture"),
         "transitionMs": ("slide", "transitionMs"), "transitionDistance": ("slide", "transitionDistance"),
@@ -106,6 +112,11 @@ public struct PeekSettings {
 
     /// How a switch is drawn; the grid slide unless set.
     public var switchStyle: SwitchStyle { (values[SwitchStyle.key] as? String).flatMap(SwitchStyle.init) ?? .slide }
+
+    public subscript(item: ChoiceSetting) -> String {
+        let value = values[item.key] as? String
+        return item.options.contains { $0.value == value } ? value! : item.fallback
+    }
 
     /// The value kept within the setting's range, or its default.
     public subscript(item: NumberSetting) -> Double {

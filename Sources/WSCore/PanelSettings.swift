@@ -16,7 +16,8 @@ public struct ToggleSetting {
 }
 
 public extension NumberSetting {
-    static let slideMs = NumberSetting(key: "windowSlideMs", title: "Slide duration", unit: "ms", range: 80...800, fallback: 260)
+    static var slideMs: NumberSetting { SwitchStyle.slide.duration }
+    static let blindsSlats = NumberSetting(key: "blindsSlats", title: "Number of slats", unit: "", range: 4...30, fallback: 12)
     static let slideGap = NumberSetting(key: "slideGapPoints", title: "Gap between workspaces", unit: "pt", range: 0...800, fallback: 96)
     /// How long the picture moves before Rift is asked to switch under it.
     static let switchLead = NumberSetting(key: "switchLeadMs", title: "Switch head start", unit: "ms", range: 0...250, fallback: 60)
@@ -25,14 +26,15 @@ public extension NumberSetting {
     static let wallpaperZoom = NumberSetting(key: "wallpaperZoomPercent", title: "Zoom (parallax travel)", unit: "%",
                                              range: 100...130, fallback: 112)
 
-    static let slide = [slideMs, slideGap, switchLead]
 
     /// The panel's own looks.
     static let panelOpacity = NumberSetting(key: "panelOpacity", title: "Background opacity", unit: "%", range: 10...100, fallback: 55)
     static let panelBlur = NumberSetting(key: "panelBlur", title: "Blur radius", unit: "pt", range: 0...60, fallback: 12)
 
     static let appearance = [panelOpacity, panelBlur]
-    static let all = slide + [wallpaperZoom] + appearance
+    static var all: [NumberSetting] {
+        SwitchStyle.allCases.flatMap { [$0.duration] + $0.numbers } + [switchLead, wallpaperZoom] + appearance
+    }
 }
 
 public extension ToggleSetting {
@@ -60,9 +62,65 @@ public enum SlideCurve {
     public static let fallback = [0.45, 0, 0.25, 1]
 }
 
-/// How a switch is drawn.
+
+/// A setting that is one of a few words.
+public struct ChoiceSetting {
+    public let key: String
+    public let title: String
+    /// Stored word and label; the first is the default.
+    public let options: [(value: String, title: String)]
+    public var fallback: String { options[0].value }
+
+    public static let blindsDirection = ChoiceSetting(key: "blindsDirection", title: "Slats", options: [
+        ("follow", "Follow"), ("horizontal", "Horizontal"), ("vertical", "Vertical")])
+    public static let circleOrigin = ChoiceSetting(key: "circleOrigin", title: "Grows from", options: [
+        ("edge", "Edge"), ("center", "Center")])
+    public static let all = [blindsDirection, circleOrigin]
+}
+
+/// How a switch is drawn. Each style states its own settings here; the panel shows
+/// those of the style chosen. Every style has a duration and a timing curve.
 public enum SwitchStyle: String, CaseIterable {
-    case slide, dissolve, blinds
+    case slide, dissolve, blinds, cover, circle, cube
     public static let key = "slideEffect"
     public var title: String { rawValue.capitalized }
+
+    public var duration: NumberSetting {
+        let fallback: Double = switch self {
+        case .slide: 260
+        case .dissolve: 350
+        case .cover: 400
+        case .blinds, .circle: 500
+        case .cube: 600
+        }
+        // The slide's key is older than the other styles.
+        return NumberSetting(key: self == .slide ? "windowSlideMs" : "\(rawValue)Ms",
+                             title: "Duration", unit: "ms", range: self == .slide ? 80...800 : 80...1200, fallback: fallback)
+    }
+
+    public var curveKey: String { "\(rawValue)Curve" }
+
+    public var curveFallback: [Double] {
+        switch self {
+        case .slide: SlideCurve.fallback
+        case .cover: [0.2, 0.8, 0.2, 1]
+        default: [0.4, 0, 0.2, 1]
+        }
+    }
+
+    public var numbers: [NumberSetting] {
+        switch self {
+        case .slide: [.slideGap]
+        case .blinds: [.blindsSlats]
+        default: []
+        }
+    }
+
+    public var choices: [ChoiceSetting] {
+        switch self {
+        case .blinds: [.blindsDirection]
+        case .circle: [.circleOrigin]
+        default: []
+        }
+    }
 }

@@ -8,7 +8,7 @@ struct Controls: View {
     @ObservedObject var model: Model
     private let presets: [(String, [Double])] = [
         ("menu_decel", [0.1, 1, 0, 1]), ("emphasizedDecel", [0.05, 0.7, 0.1, 1]),
-        ("default", SlideCurve.fallback), ("linear", [0, 0, 1, 1]),
+        ("ease", [0.4, 0, 0.2, 1]), ("linear", [0, 0, 1, 1]),
     ]
 
     /// Titles of the unfolded sections, remembered between openings.
@@ -26,6 +26,14 @@ struct Controls: View {
 
     private func isOn(_ item: ToggleSetting) -> Binding<Bool> {
         Binding(get: { model.toggles[item.key] ?? item.fallback }, set: { model.toggles[item.key] = $0; model.save() })
+    }
+
+    private func choice(_ item: ChoiceSetting) -> some View {
+        let value = Binding(get: { model.choices[item.key] ?? item.fallback },
+                            set: { model.choices[item.key] = $0; model.save() })
+        return Picker(item.title, selection: value) {
+            ForEach(item.options, id: \.value) { Text($0.title).tag($0.value) }
+        }
     }
 
     /// A header that folds its content away; `enabled` puts the part's on/off switch beside it.
@@ -61,7 +69,7 @@ struct Controls: View {
             CurveEditor(model: model)
             Text(model.curve.map { String(format: "%.2f", $0) }.joined(separator: ", ")).monospacedDigit()
             Text("Covered at 30/60/90/180ms: " + [30.0, 60, 90, 180].map {
-                "\(Int((Motion.progress(min(1, $0 / (model.numbers[NumberSetting.slideMs.key] ?? NumberSetting.slideMs.fallback)), model.curve) * 100).rounded()))%"
+                "\(Int((Motion.progress(min(1, $0 / (model.numbers[model.style.duration.key] ?? model.style.duration.fallback)), model.curve) * 100).rounded()))%"
             }.joined(separator: " ")).font(.caption).monospacedDigit()
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())]) {
                 ForEach(presets, id: \.0) { preset in
@@ -88,13 +96,13 @@ struct Controls: View {
                 Picker("Effect", selection: Binding(get: { model.style }, set: { model.style = $0; model.save() })) {
                     ForEach(SwitchStyle.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                slider(.slideMs)
-                slider(.slideGap).disabled(model.style != .slide)
+                slider(model.style.duration)
+                ForEach(model.style.numbers, id: \.key) { slider($0) }
+                ForEach(model.style.choices, id: \.key) { choice($0) }
+                Divider()
                 slider(.switchLead)
                 Toggle(ToggleSetting.startFromOldCapture.title, isOn: isOn(.startFromOldCapture))
-                curve.disabled(model.style != .slide).opacity(model.style == .slide ? 1 : 0.4)
+                curve
             }
             section("Overview map", enabled: .peek) {
                 Text("The grid shown briefly on each switch.").font(.caption).foregroundStyle(.secondary)

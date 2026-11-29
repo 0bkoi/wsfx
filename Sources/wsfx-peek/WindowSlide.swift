@@ -97,7 +97,7 @@ final class WindowSlide {
     /// Takes up the effect from the settings, between switches.
     private func choose(_ wanted: SwitchStyle) {
         guard wanted != style else { return }
-        let new: SwitchEffect = wanted == .slide ? SlideEffect(grid: grid) : StackedEffect(grid: grid, style: wanted)
+        let new = makeEffect(wanted, grid: grid)
         new.root.actions = ["position": NSNull(), "bounds": NSNull(), "contents": NSNull(), "sublayers": NSNull()]
         panel.contentView?.layer?.replaceSublayer(effect.root, with: new.root)
         effect = new
@@ -348,7 +348,7 @@ final class WindowSlide {
         let plan = effect.plan(from: sourceIndex, to: index, continuing: continuing, settings: settings)
         let duration = plan.duration
         // A re-tiled window glides on the slide's curve.
-        let curve = settings.curve(SlideCurve.key, fallback: SlideCurve.fallback)
+        let curve = settings.curve(style.curveKey, fallback: style.curveFallback)
         if settings[.recordWindowMoves] {
             recorder.record(Array(Set(source + target + along)).filter { $0 != 0 }, seconds: duration + 1,
                             label: "\(sourceIndex) -> \(index)")

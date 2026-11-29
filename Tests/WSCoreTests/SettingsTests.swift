@@ -82,3 +82,27 @@ import Testing
     #expect((file["wallpaper"] as? [String: Any])?["parallax"] as? Int == 0)
     #expect(file["mine"] as? Int == 1)
 }
+
+@Test func everyStyleSettingSurvivesASave() throws {
+    var changes: [String: Any] = [:]
+    for style in SwitchStyle.allCases {
+        for item in [style.duration] + style.numbers { changes[item.key] = item.range.lowerBound }
+        for item in style.choices { changes[item.key] = item.options[1].value }
+        changes[style.curveKey] = [0.1, 0.2, 0.3, 0.4]
+    }
+    let data = try #require(PeekSettings.updated(nil, changes: changes))
+    // Everything has a group of its own: nothing is left at the top of the file.
+    let file = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+    #expect(file.keys.allSatisfy { file[$0] is [String: Any] })
+    let settings = PeekSettings(values: PeekSettings.flattened(file))
+    for style in SwitchStyle.allCases {
+        for item in [style.duration] + style.numbers { #expect(settings[item] == item.range.lowerBound) }
+        for item in style.choices { #expect(settings[item] == item.options[1].value) }
+        #expect(settings.curve(style.curveKey, fallback: []) == [0.1, 0.2, 0.3, 0.4])
+    }
+}
+
+@Test func unknownChoicesFallBack() {
+    #expect(PeekSettings(values: ["circleOrigin": "moon"])[.circleOrigin] == "edge")
+    #expect(PeekSettings(values: ["slideEffect": "moon"]).switchStyle == .slide)
+}

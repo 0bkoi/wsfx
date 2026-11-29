@@ -2,22 +2,55 @@ import AppKit
 import QuartzCore
 import WSCore
 
+func makeEffect(_ style: SwitchStyle, grid: Grid) -> SwitchEffect {
+    switch style {
+    case .slide: SlideEffect(grid: grid)
+    case .dissolve: DissolveEffect(grid: grid, style: style)
+    case .blinds: BlindsEffect(grid: grid, style: style)
+    case .cover: CoverEffect(grid: grid, style: style)
+    case .circle: CircleEffect(grid: grid, style: style)
+    case .cube: CubeEffect(grid: grid, style: style)
+    }
+}
+
+/// One change of workspace, as an in-place effect sees it.
+struct PageChange {
+    let from: CALayer
+    let to: CALayer
+    /// Which way the grid is moved through: x +1 to the right, y +1 downwards.
+    let direction: (x: CGFloat, y: CGFloat)
+    let pageSize: CGSize
+    let duration: Double
+    /// The style's timing curve at even times, 0 to 1; it may overshoot.
+    let progress: [Double]
+    let settings: PeekSettings
+
+    var sideways: Bool { direction.x != 0 }
+
+    /// Animates `key` of `layer` through `value` of the progress, and leaves it at the end.
+    func animate(_ layer: CALayer, _ key: String, _ value: (Double) -> Any) {
+        let values = progress.map(value)
+        layer.setValue(values[values.count - 1], forKeyPath: key)
+        let animation = CAKeyframeAnimation(keyPath: key)
+        animation.values = values
+        animation.duration = duration
+        layer.add(animation, forKey: key)
+    }
+}
+
 /// Effects that change workspaces in place: the pages lie on top of each other and only
-/// what shows of each changes. The wallpaper still travels the grid underneath.
-final class StackedEffect: SwitchEffect {
+/// how each is shown changes. The wallpaper still travels the grid underneath. A turn
+/// mid-way starts over from the page that was coming in, unless the effect carries on.
+class StackedEffect: SwitchEffect {
     let root = CALayer()
-    let style: SwitchStyle
+    private let style: SwitchStyle
     private let grid: Grid
     private var pageSize = CGSize.zero
-    private var pages: [Int: CALayer] = [:]
-    /// The move planned: where from and to, and the wallpaper's way in grid columns and rows.
-    private var next: (from: Int, to: Int, continuing: Bool, travel: Motion)?
+    private(set) var pages: [Int: CALayer] = [:]
+    /// The move planned, and the wallpaper's way in grid columns and rows.
+    private var next: (from: Int, to: Int, continuing: Bool, travel: Motion, settings: PeekSettings)?
     private var travel: Motion?
     private var travelStart: CFTimeInterval = 0
-
-    /// Gentle at both ends; the slide's own curve is for movement and may overshoot.
-    private static let ease = [0.4, 0, 0.2, 1]
-    private static let slats = 12
 
     init(grid: Grid, style: SwitchStyle) {
         self.grid = grid
@@ -25,15 +58,22 @@ final class StackedEffect: SwitchEffect {
         root.actions = ["sublayers": NSNull()]
     }
 
+    /// The effect itself. Every page of `pages` is plain and hidden unless it says otherwise.
+    func show(_ change: PageChange) {}
+
+    /// False: the pages are left as they are on a turn, for the effect to go on from.
+    var startsOver: Bool { true }
+
     func setUp(pageSize: CGSize, settings: PeekSettings) { self.pageSize = pageSize }
 
     func page(_ index: Int) -> CALayer {
         if let page = pages[index] { return page }
         let page = CALayer()
-        page.actions = ["position": NSNull(), "bounds": NSNull(), "sublayers": NSNull(),
-                        "opacity": NSNull(), "mask": NSNull()]
-        page.anchorPoint = .zero
+        page.actions = ["position": NSNull(), "bounds": NSNull(), "sublayers": NSNull(), "opacity": NSNull(),
+                        "mask": NSNull(), "transform": NSNull(), "zPosition": NSNull()]
+        // Anchored in the middle, so that transforms turn and scale about it.
         page.bounds = CGRect(origin: .zero, size: pageSize)
+        page.position = CGPoint(x: pageSize.width / 2, y: pageSize.height / 2)
         page.opacity = 0        // until `run` says what shows
         root.addSublayer(page)
         pages[index] = page
@@ -44,72 +84,38 @@ final class StackedEffect: SwitchEffect {
 
     func plan(from: Int, to: Int, continuing: Bool, settings: PeekSettings) -> SwitchPlan {
         let now = continuing ? travel?.position(at: CACurrentMediaTime() - travelStart) : nil
-        let way = Motion(from: now ?? cell(from), to: cell(to), duration: settings[.slideMs] / 1000, curve: Self.ease)
-        next = (from, to, continuing, way)
+        let way = Motion(from: now ?? cell(from), to: cell(to), duration: settings[style.duration] / 1000,
+                         curve: settings.curve(style.curveKey, fallback: style.curveFallback))
+        next = (from, to, continuing, way, settings)
         return SwitchPlan(duration: way.duration, visible: [from, to], wallpaperPath: way.samples())
     }
 
     func run() {
         guard let next else { return }
-        switch style {
-        case .blinds: blinds(from: next.from, to: next.to, duration: next.travel.duration)
-        default: dissolve(from: next.from, to: next.to, continuing: next.continuing, duration: next.travel.duration)
+        let (from, to) = (page(next.from), page(next.to))
+        if startsOver || !next.continuing {
+            for page in pages.values {
+                page.removeAllAnimations()
+                page.mask = nil
+                page.transform = CATransform3DIdentity
+                page.zPosition = 0
+                page.opacity = 0
+            }
+            from.opacity = 1
+        }
+        to.opacity = max(to.opacity, startsOver ? 1 : 0)
+        let a = cell(next.from), b = cell(next.to)
+        let sideways = abs(b.x - a.x) >= abs(b.y - a.y)
+        let curve = next.settings.curve(style.curveKey, fallback: style.curveFallback)
+        if next.from != next.to {
+            show(PageChange(from: from, to: to,
+                            direction: sideways ? (b.x > a.x ? 1 : -1, 0) : (0, b.y > a.y ? 1 : -1),
+                            pageSize: pageSize, duration: next.travel.duration,
+                            progress: (0...48).map { Motion.progress(Double($0) / 48, curve) },
+                            settings: next.settings))
         }
         travel = next.travel
         travelStart = CACurrentMediaTime()
-    }
-
-    private var timing: CAMediaTimingFunction {
-        let p = Self.ease.map { Float($0) }
-        return CAMediaTimingFunction(controlPoints: p[0], p[1], p[2], p[3])
-    }
-
-    private func animate(_ layer: CALayer, _ key: String, from: CGFloat, to: CGFloat, duration: Double) {
-        layer.setValue(to, forKeyPath: key)
-        let animation = CABasicAnimation(keyPath: key)
-        animation.fromValue = from
-        animation.toValue = to
-        animation.duration = duration
-        animation.timingFunction = timing
-        layer.add(animation, forKey: key)
-    }
-
-    /// A turn mid-way carries on from however much of each page shows.
-    private func dissolve(from: Int, to: Int, continuing: Bool, duration: Double) {
-        _ = page(from); _ = page(to)
-        for (index, page) in pages {
-            let shown = continuing ? CGFloat(page.presentation()?.opacity ?? page.opacity) : (index == from ? 1 : 0)
-            animate(page, "opacity", from: shown, to: index == to ? 1 : 0, duration: duration)
-        }
-    }
-
-    /// Each slat of the new page opens downwards over what is left of the old one. The
-    /// two masks fill each other, since the pages are see-through between their windows.
-    /// A turn mid-way starts over from the page that was coming in.
-    private func blinds(from: Int, to: Int, duration: Double) {
-        for (index, page) in pages {
-            page.opacity = index == from || index == to ? 1 : 0
-            page.mask = nil
-        }
-        page(from).opacity = 1
-        page(to).opacity = 1
-        guard from != to else { return }
-        let height = pageSize.height / CGFloat(Self.slats)
-        for (page, opening) in [(page(to), true), (page(from), false)] {
-            let mask = CALayer()
-            mask.frame = CGRect(origin: .zero, size: pageSize)
-            for i in 0..<Self.slats {
-                let slat = CALayer()
-                slat.backgroundColor = NSColor.black.cgColor
-                // The opening part hangs from the slat's top, the rest stands on its bottom.
-                slat.anchorPoint = CGPoint(x: 0, y: opening ? 1 : 0)
-                slat.position = CGPoint(x: 0, y: CGFloat(i + (opening ? 1 : 0)) * height)
-                slat.bounds = CGRect(x: 0, y: 0, width: pageSize.width, height: 0)
-                mask.addSublayer(slat)
-                animate(slat, "bounds.size.height", from: opening ? 0 : height, to: opening ? height : 0, duration: duration)
-            }
-            page.mask = mask
-        }
     }
 
     func reset() {
@@ -117,5 +123,21 @@ final class StackedEffect: SwitchEffect {
         pages = [:]
         next = nil
         travel = nil
+    }
+}
+
+private func clamp(_ value: Double) -> Double { min(1, max(0, value)) }
+
+/// The old page fades out as the new one fades in. A turn mid-way carries on from
+/// however much of each page shows.
+final class DissolveEffect: StackedEffect {
+    override var startsOver: Bool { false }
+
+    override func show(_ change: PageChange) {
+        for page in pages.values {
+            let shown = Double(page.presentation()?.opacity ?? page.opacity)
+            let goal: Double = page === change.to ? 1 : 0
+            change.animate(page, "opacity") { shown + (goal - shown) * clamp($0) }
+        }
     }
 }
