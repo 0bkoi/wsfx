@@ -26,6 +26,10 @@ final class PeekWindow {
     private var icons: [String: NSImage] = [:]
     private let highlight = CALayer()
     private var windowLayers: [UInt32: CALayer] = [:]
+    /// Newer pictures for the overview alone. They stay out of `shots`, where a capture of
+    /// a parked window would replace the one the slide draws with its shadow and sharpness.
+    private var thumbnails: [UInt32: (image: CGImage, takenAt: TimeInterval)] = [:]
+    private var thumbnailsAskedAt: TimeInterval = 0
     private var iconLayers: [UInt32: CALayer] = [:]
     private let accent = NSColor(srgbRed: 0x0d / 255, green: 0xb7 / 255, blue: 0xd4 / 255, alpha: 1)
 
@@ -213,7 +217,7 @@ final class PeekWindow {
                 }
                 // Above the highlight, which stays at 0.
                 container.zPosition = 1 + (ranks[win.windowID] ?? 0)
-                if let img = shots[win.windowID]?.content {
+                if let img = picture(of: win.windowID) {
                     container.contents = img
                     container.contentsGravity = .resize
                     container.backgroundColor = nil
@@ -247,7 +251,39 @@ final class PeekWindow {
             windowLayers[id] = nil
             iconLayers[id] = nil
         }
+        thumbnails = thumbnails.filter { seen.contains($0.key) }
         if flash { self.flash() }
+    }
+
+    private func picture(of id: UInt32) -> CGImage? {
+        let shot = shots[id]
+        if let thumbnail = thumbnails[id], thumbnail.takenAt > shot?.capturedAt ?? 0 { return thumbnail.image }
+        return shot?.content
+    }
+
+    /// Workspaces left a while ago show what they looked like then: capture their windows
+    /// again while the overview is up, and swap the pictures in as they arrive.
+    private func refreshThumbnails() {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - thumbnailsAskedAt >= 2 else { return }
+        thumbnailsAskedAt = now
+        // The active workspace is captured by every switch already.
+        let ids = shots.workspaces.filter { !$0.isActive }.flatMap { $0.windows.map(\.windowID) }.filter { $0 != 0 }
+        Task(priority: .utility) { @MainActor [weak self] in
+            // Out of the way of the switch's own captures, and one at a time.
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            var taken = 0
+            for id in ids {
+                guard let size = WindowShots.windowBounds(id)?.size else { continue }
+                let asked = ProcessInfo.processInfo.systemUptime
+                guard let image = await WindowCapture.body(id, size: size, scale: 1), let self else { continue }
+                taken += 1
+                self.thumbnails[id] = (image, asked)
+                self.windowLayers[id]?.contents = image
+                self.windowLayers[id]?.backgroundColor = nil
+            }
+            debugLog("peek thumbnails \(taken)/\(ids.count) in \(Int((ProcessInfo.processInfo.systemUptime - now) * 1000))ms")
+        }
     }
 
     /// Optimistic move: the target cell is known before Rift has finished switching.
@@ -260,6 +296,7 @@ final class PeekWindow {
 
     private func flash() {
         guard PeekSettings.load()[.peek] else { return }
+        refreshThumbnails()
         if !window.isVisible { rise() }
         window.orderFrontRegardless()
         window.invalidateShadow()

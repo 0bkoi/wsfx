@@ -472,7 +472,22 @@ final class WindowSlide {
         }
         // A window still being resized takes about a second to capture, so a move
         // hands back on what the real windows do (see `follow`) instead.
-        if carried == nil { refreshTarget(token: id) }
+        if carried == nil {
+            refreshTarget(token: id)
+            let rest = max(endTime - CACurrentMediaTime(), 0) + patience
+            DispatchQueue.main.asyncAfter(deadline: .now() + rest) { self.stopWaiting(id) }
+        }
+    }
+
+    /// How long past the animation the handoff waits for a fresh capture. ScreenCaptureKit
+    /// now and then takes over a second, and the real windows are underneath by then.
+    private let patience = 0.35
+
+    /// No capture came in time: keep asking on a clock, as the refresh loop is stuck in it.
+    private func stopWaiting(_ id: UUID) {
+        guard token == id else { return }
+        finishIfDone(id)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.033) { self.stopWaiting(id) }
     }
 
     /// Windows coming back on screen may still show a stale or blank buffer (terminals
@@ -506,7 +521,9 @@ final class WindowSlide {
         // A re-tiled window may move more than once: a move waits for them to rest.
         // It also gives the redrawn captures a while to arrive, but not for ever.
         let rest = CACurrentMediaTime() - lastMoved
-        let settled = carried == nil ? refreshedAfterConfirm
+        // `lastMoved` is when Rift confirmed, which may be after the animation ended.
+        let waitedLongEnough = CACurrentMediaTime() - max(endTime, lastMoved) >= patience - 0.001
+        let settled = carried == nil ? refreshedAfterConfirm || waitedLongEnough
             : rest >= 0.1 && (stale.isEmpty && capturing.isEmpty || rest >= 0.3)
         guard token == id, confirmed, settled, CACurrentMediaTime() >= endTime - 0.001 else { return }
         // The refresh loop (or `follow`) asks again while the windows are still moving.
@@ -527,7 +544,7 @@ final class WindowSlide {
                 }
             }
             if handoff(inPlace: inPlace, secondsAfterEnd: late) == .wait { return }
-            debugLog("window slide handoff after \(Int(late * 1000))ms\(inPlace ? "" : " windows NOT in place")")
+            debugLog("window slide handoff after \(Int(late * 1000))ms\(inPlace ? "" : " windows NOT in place")\(carried == nil && !refreshedAfterConfirm ? " without a fresh capture" : "")")
         }
         cancel()
     }

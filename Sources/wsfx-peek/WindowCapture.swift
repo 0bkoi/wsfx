@@ -121,13 +121,22 @@ enum WindowCapture {
     private static func capture(_ window: SCWindow, border: (window: SCWindow, outset: CGFloat)?,
                                 scale requested: CGFloat, capturedAt: TimeInterval) async -> WindowShot? {
         guard let size = WindowShots.windowBounds(window.windowID)?.size else { return nil }
-        async let ring: CGImage? = {
-            guard let border else { return nil }
+        let started = ProcessInfo.processInfo.systemUptime
+        let elapsed = { Int((ProcessInfo.processInfo.systemUptime - started) * 1000) }
+        async let ring: (image: CGImage?, took: Int) = {
+            guard let border else { return (nil, 0) }
             let around = CGSize(width: size.width + 2 * border.outset, height: size.height + 2 * border.outset)
-            return await picture(ofBorder: border.window, size: around, scale: max(1, requested))
+            let image = await picture(ofBorder: border.window, size: around, scale: max(1, requested))
+            return (image, elapsed())
         }()
-        guard var shot = await capture(window, scale: requested, capturedAt: capturedAt) else { return nil }
-        if let image = await ring, let border { shot.border = (image, border.outset) }
+        let taken = await capture(window, scale: requested, capturedAt: capturedAt)
+        let own = elapsed()
+        let (image, around) = await ring
+        if max(own, around) > 500 {
+            debugLog("slow capture id=\(window.windowID) \(window.owningApplication?.applicationName ?? "?") window=\(own)ms border=\(around)ms")
+        }
+        guard var shot = taken else { return nil }
+        if let image, let border { shot.border = (image, border.outset) }
         return shot
     }
 
