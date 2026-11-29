@@ -35,6 +35,10 @@ final class WindowShots {
     /// Windows a running slide draws sharp: a 1x capture must not replace theirs meanwhile.
     var sharp: Set<UInt32> = []
 
+    /// Until then a capture may not shrink a window's shadow (system uptime). A window Rift
+    /// has just brought back is not focused yet, and macOS gives it the smaller shadow.
+    var holdShadowsUntil: TimeInterval = 0
+
     /// Every known window by ID, with the frame Rift lays it out at and its workspace.
     func layout() -> [UInt32: (frame: CGRect, workspace: Int)] {
         var out: [UInt32: (CGRect, Int)] = [:]
@@ -55,8 +59,10 @@ final class WindowShots {
     }
 
     func store(_ new: [UInt32: WindowShot]) {
+        let holding = ProcessInfo.processInfo.systemUptime < holdShadowsUntil
         let kept = new.filter { id, shot in
             (shots[id]?.capturedAt ?? 0) <= shot.capturedAt &&
+            !(holding && shots[id].map { shrinksShadow(from: $0.left, $0.size, to: shot.left, shot.size) } == true) &&
             acceptsCapture(newScale: shot.scale, oldScale: shots[id].map { Double($0.scale) }, keepSharp: sharp.contains(id))
         }
         guard !kept.isEmpty else { return }

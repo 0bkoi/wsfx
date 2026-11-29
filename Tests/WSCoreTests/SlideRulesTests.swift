@@ -59,3 +59,11 @@ import Testing
     let captured: [UInt32: CGSize] = [1: half, 2: full, 3: half, 5: half]
     #expect(staleOffScreen(now, captured: captured, stubborn: [5: full]).map(\.windowID) == [1, 4])
 }
+
+@Test func onlyALesserShadowOfTheSameBodyIsHeldBack() {
+    let size = CGSize(width: 800, height: 600)
+    #expect(shrinksShadow(from: 56, size, to: 34, size))
+    #expect(!shrinksShadow(from: 34, size, to: 56, size))
+    #expect(!shrinksShadow(from: 56, size, to: 56, size))
+    #expect(!shrinksShadow(from: 56, size, to: 34, CGSize(width: 400, height: 600)))
+}

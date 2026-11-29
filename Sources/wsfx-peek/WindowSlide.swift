@@ -425,6 +425,7 @@ final class WindowSlide {
     func confirm() {
         guard let id = token, !confirmed else { return }
         confirmed = true
+        shots.holdShadowsUntil = ProcessInfo.processInfo.systemUptime + 0.35
         lastMoved = CACurrentMediaTime()
         debugLog("window slide confirmed +\(sinceBegin)ms")
         guard visible else {
