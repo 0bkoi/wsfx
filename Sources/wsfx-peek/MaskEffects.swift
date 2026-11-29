@@ -25,6 +25,9 @@ private func uncover(_ change: PageChange, shape: (Double) -> CGPath, rest: (Dou
 
 /// Slats open one way, all together. Following the switch, they stand upright for a
 /// sideways one and lie flat for an up or down one, opening the way it goes.
+///
+/// Each slat is a layer, not a part of a shape: a shape whose parts shrink to nothing
+/// was seen to render as warped bands for a frame.
 final class BlindsEffect: StackedEffect {
     override func show(_ change: PageChange) {
         let count = Int(change.settings[.blindsSlats])
@@ -37,18 +40,26 @@ final class BlindsEffect: StackedEffect {
         let forward = upright ? change.direction.x >= 0 : change.direction.y < 0
         let size = change.pageSize
         let width = (upright ? size.width : size.height) / CGFloat(count)
-        /// The part of every slat between two fractions of it, counted the opening way.
-        func strips(_ low: Double, _ high: Double) -> CGPath {
-            let path = CGMutablePath()
+        for (page, opening) in [(change.to, true), (change.from, false)] {
+            let mask = CALayer()
+            mask.frame = CGRect(origin: .zero, size: size)
+            // The opening part grows from one side of the slat, the rest keeps to the other.
+            let fromStart = opening == forward
             for i in 0..<count {
-                let start = CGFloat(i) * width + width * (forward ? low : 1 - high)
-                let length = width * (high - low)
-                path.addRect(upright ? CGRect(x: start, y: 0, width: length, height: size.height)
-                                     : CGRect(x: 0, y: start, width: size.width, height: length))
+                let slat = CALayer()
+                slat.actions = ["bounds": NSNull(), "position": NSNull()]
+                slat.backgroundColor = NSColor.black.cgColor
+                let edge = (CGFloat(i) + (fromStart ? 0 : 1)) * width
+                slat.anchorPoint = upright ? CGPoint(x: fromStart ? 0 : 1, y: 0) : CGPoint(x: 0, y: fromStart ? 0 : 1)
+                slat.position = upright ? CGPoint(x: edge, y: 0) : CGPoint(x: 0, y: edge)
+                slat.bounds = CGRect(x: 0, y: 0, width: upright ? 0 : size.width, height: upright ? size.height : 0)
+                mask.addSublayer(slat)
+                change.animate(slat, upright ? "bounds.size.width" : "bounds.size.height") {
+                    width * CGFloat(opening ? clamp($0) : 1 - clamp($0))
+                }
             }
-            return path
+            page.mask = mask
         }
-        uncover(change, shape: { strips(0, $0) }, rest: { strips($0, 1) })
     }
 }
 
@@ -64,7 +75,8 @@ final class CircleEffect: StackedEffect {
         // Reaches the farthest corner.
         let radius = hypot(max(center.x, size.width - center.x), max(center.y, size.height - center.y))
         func circle(_ k: Double) -> CGPath {
-            let r = radius * k
+            // Never nothing: see `BlindsEffect` on empty shapes.
+            let r = max(radius * k, 1)
             return CGPath(ellipseIn: CGRect(x: center.x - r, y: center.y - r, width: 2 * r, height: 2 * r), transform: nil)
         }
         uncover(change, shape: circle, rest: { k in
