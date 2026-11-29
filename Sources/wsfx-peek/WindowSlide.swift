@@ -180,9 +180,9 @@ final class WindowSlide {
             // A moved window changes pages.
             let page = effect.page(m.workspace)
             if layer.superlayer !== page { page.addSublayer(layer) }
-            layer.contents = shot.image
             layer.zPosition = ranks[id] ?? 0
             layer.frame = frame(of: rect, shot: shot)
+            draw(shot, in: layer, bodySize: rect.size)
         }
         for (id, layer) in windowLayers where !seen.contains(id) {
             layer.removeFromSuperlayer()
@@ -198,6 +198,28 @@ final class WindowSlide {
             picture.place(frame(of: rect))
         }
         CATransaction.commit()
+    }
+
+    /// The window's capture with its border, if it has one, underneath: JankyBorders
+    /// draws below the window, which hides the inner part of the ring.
+    private func draw(_ shot: WindowShot, in layer: CALayer, bodySize size: CGSize) {
+        if layer.sublayers == nil {
+            for _ in 0..<3 {
+                let part = CALayer()
+                part.actions = ["contents": NSNull(), "position": NSNull(), "bounds": NSNull()]
+                layer.addSublayer(part)
+            }
+        }
+        guard let parts = layer.sublayers else { return }
+        let (ring, picture, body) = (parts[0], parts[1], parts[2])
+        picture.contents = shot.image
+        picture.frame = CGRect(origin: .zero, size: layer.bounds.size)
+        body.contents = shot.borrowed ? shot.content : nil
+        body.frame = CGRect(x: shot.left, y: shot.bottom, width: size.width, height: size.height)
+        ring.contents = shot.border?.image
+        let outset = shot.border?.outset ?? 0
+        ring.frame = CGRect(x: shot.left - outset, y: shot.bottom - outset,
+                            width: size.width + 2 * outset, height: size.height + 2 * outset)
     }
 
     private func picture(_ id: UInt32, in parent: CALayer) -> WindowPicture {
@@ -439,7 +461,6 @@ final class WindowSlide {
     func confirm() {
         guard let id = token, !confirmed else { return }
         confirmed = true
-        shots.holdShadowsUntil = ProcessInfo.processInfo.systemUptime + 0.35
         lastMoved = CACurrentMediaTime()
         debugLog("window slide confirmed +\(sinceBegin)ms")
         guard visible else {

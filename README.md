@@ -38,7 +38,7 @@ Workspaces on a map. wsfx treats the virtual workspaces of the [Rift](https://gi
 - Transitions are drawn from **still images** of your windows (ScreenCaptureKit), so video and animations pause while one plays.
 - They play for the neighbour bindings handled by `wsfx-switch`, with or without a window. Jumping to a workspace by number, or from a status bar, updates the map and wallpaper only.
 - Only the **main display** is handled. Multiple displays are untested.
-- Window borders drawn by another program, such as JankyBorders, are not in the images: they appear when the transition ends.
+- JankyBorders' window borders are captured with their windows. Other programs' borders are not in the images, and neither are borders on a window being moved or resized along: those appear when the transition ends.
 - While a moved window changes size, its old capture is shown at its own size until a new one arrives.
 - With Rift up to 0.8.7, windows left behind by a move-and-follow are only resized when you return to their workspace. This is fixed upstream ([rift#726](https://github.com/acsandmann/rift/pull/726)), for releases after those.
 - It uses **private SkyLight calls** (window positions, panel blur), which a macOS update may break.

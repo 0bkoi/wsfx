@@ -56,22 +56,70 @@ enum WindowCapture {
     static func capture(_ ids: Set<UInt32>, scale requested: CGFloat) async -> [UInt32: WindowShot] {
         let capturedAt = ProcessInfo.processInfo.systemUptime
         let windows = await catalog.matching(ids)
+        let around = await borderWindows(of: windows.map(\.windowID))
         return await withTaskGroup(of: (UInt32, WindowShot?).self) { group in
             // Bound a startup pass across all workspaces so it cannot enqueue
             // every screenshot in front of a switch or handoff capture.
             var pending = windows.dropFirst(4).makeIterator()
             for window in windows.prefix(4) {
-                group.addTask { (window.windowID, await capture(window, scale: requested, capturedAt: capturedAt)) }
+                group.addTask { (window.windowID, await capture(window, border: around[window.windowID], scale: requested, capturedAt: capturedAt)) }
             }
             var shots: [UInt32: WindowShot] = [:]
             for await (id, shot) in group {
                 shots[id] = shot
                 if let window = pending.next() {
-                    group.addTask { (window.windowID, await capture(window, scale: requested, capturedAt: capturedAt)) }
+                    group.addTask { (window.windowID, await capture(window, border: around[window.windowID], scale: requested, capturedAt: capturedAt)) }
                 }
             }
             return shots
         }
+    }
+
+    /// The border window of each of `ids` that has one, and its reach beyond the window.
+    private static func borderWindows(of ids: [UInt32]) async -> [UInt32: (window: SCWindow, outset: CGFloat)] {
+        let all = CGWindowListCopyWindowInfo(.optionAll, 0) as? [[String: Any]] ?? []
+        let borders: [(id: UInt32, frame: CGRect)] = all.compactMap {
+            guard $0[kCGWindowOwnerName as String] as? String == "borders",
+                  let id = $0[kCGWindowNumber as String] as? UInt32,
+                  let bounds = $0[kCGWindowBounds as String] as? [String: Any],
+                  let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return nil }
+            return (id, frame)
+        }
+        guard !borders.isEmpty else { return [:] }
+        var found: [UInt32: (id: UInt32, outset: CGFloat)] = [:]
+        for id in ids {
+            found[id] = WindowShots.windowBounds(id).flatMap { borderWindow(around: $0, among: borders) }
+        }
+        let windows = await catalog.matching(Set(found.values.map(\.id)))
+        let byID = Dictionary(windows.map { ($0.windowID, $0) }) { a, _ in a }
+        return found.compactMapValues { match in byID[match.id].map { ($0, match.outset) } }
+    }
+
+    /// A border alone: nothing but the ring, whether or not its window is on screen.
+    private static func picture(ofBorder window: SCWindow, size: CGSize, scale: CGFloat) async -> CGImage? {
+        let config = SCStreamConfiguration()
+        config.width = max(1, Int((size.width * scale).rounded()))
+        config.height = max(1, Int((size.height * scale).rounded()))
+        config.captureResolution = scale > 1 ? .best : .nominal
+        config.ignoreGlobalClipSingleWindow = true
+        config.ignoreShadowsSingleWindow = true
+        config.shouldBeOpaque = false
+        config.showsCursor = false
+        let filter = SCContentFilter(desktopIndependentWindow: window)
+        return (try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)).map { displayReady($0) }
+    }
+
+    private static func capture(_ window: SCWindow, border: (window: SCWindow, outset: CGFloat)?,
+                                scale requested: CGFloat, capturedAt: TimeInterval) async -> WindowShot? {
+        guard let size = WindowShots.windowBounds(window.windowID)?.size else { return nil }
+        async let ring: CGImage? = {
+            guard let border else { return nil }
+            let around = CGSize(width: size.width + 2 * border.outset, height: size.height + 2 * border.outset)
+            return await picture(ofBorder: border.window, size: around, scale: max(1, requested))
+        }()
+        guard var shot = await capture(window, scale: requested, capturedAt: capturedAt) else { return nil }
+        if let image = await ring, let border { shot.border = (image, border.outset) }
+        return shot
     }
 
     /// The window body alone, at the size it has now. Used for a window just resized,

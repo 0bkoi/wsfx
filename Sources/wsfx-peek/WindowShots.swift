@@ -12,6 +12,11 @@ struct WindowShot {
     let scale: CGFloat
     /// Request time lets the cache reject captures that complete out of order.
     let capturedAt: TimeInterval
+    /// What JankyBorders draws around the window, and how far it reaches beyond the body.
+    var border: (image: CGImage, outset: CGFloat)?
+    /// `image` is an earlier capture, kept for the shadow around the body: draw `content`
+    /// over it.
+    var borrowed = false
     /// The window body in points. Rift reports the tile it assigned, which a window
     /// that keeps its own size or aspect ratio does not fill.
     var size: CGSize { CGSize(width: CGFloat(content.width) / scale, height: CGFloat(content.height) / scale) }
@@ -35,9 +40,6 @@ final class WindowShots {
     /// Windows a running slide draws sharp: a 1x capture must not replace theirs meanwhile.
     var sharp: Set<UInt32> = []
 
-    /// Until then a capture may not shrink a window's shadow (system uptime). A window Rift
-    /// has just brought back is not focused yet, and macOS gives it the smaller shadow.
-    var holdShadowsUntil: TimeInterval = 0
 
     /// Every known window by ID, with the frame Rift lays it out at and its workspace.
     func layout() -> [UInt32: (frame: CGRect, workspace: Int)] {
@@ -59,15 +61,23 @@ final class WindowShots {
     }
 
     func store(_ new: [UInt32: WindowShot]) {
-        let holding = ProcessInfo.processInfo.systemUptime < holdShadowsUntil
         let kept = new.filter { id, shot in
             (shots[id]?.capturedAt ?? 0) <= shot.capturedAt &&
-            !(holding && shots[id].map { shrinksShadow(from: $0.left, $0.size, to: shot.left, shot.size) } == true) &&
             acceptsCapture(newScale: shot.scale, oldScale: shots[id].map { Double($0.scale) }, keepSharp: sharp.contains(id))
         }
         guard !kept.isEmpty else { return }
-        shots.merge(kept) { $1 }
+        shots.merge(kept, uniquingKeysWith: keepingSurroundings)
         for f in onUpdate { f(Array(kept.keys)) }
+    }
+
+    /// A window that is parked or has lost the focus is captured with less shadow, or none,
+    /// and a plainer border. Take its new contents but keep what surrounded it before. Only
+    /// for an opaque window: the earlier contents are still under there.
+    private func keepingSurroundings(_ old: WindowShot, _ new: WindowShot) -> WindowShot {
+        guard shrinksShadow(from: old.left, old.size, to: new.left, new.size), isOpaque(new.content) else { return new }
+        return WindowShot(image: old.image, content: new.content, left: old.left, top: old.top,
+                          right: old.right, bottom: old.bottom, scale: new.scale, capturedAt: new.capturedAt,
+                          border: old.border, borrowed: true)
     }
 
     static func capture(_ ids: [UInt32], scale: CGFloat = 1) async -> [UInt32: WindowShot] {
