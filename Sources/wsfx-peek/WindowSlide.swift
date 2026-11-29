@@ -18,12 +18,9 @@ final class WindowSlide {
     private let panel: NSPanel
     private let shots: WindowShots
     private let recorder = SwitchRecorder()
-    /// Screen-sized frame holding the same wallpaper image the desktop shows.
+    /// Screen-sized frame holding the wallpaper's copy for this panel.
     private let backdrop = CALayer()
-    private let wallpaperLayer = CALayer()
     private let iconLayer = CALayer()
-    private var placement: WallpaperPlacement?
-    private var wallpaperKey: String?
     private var icons: (area: CGRect, image: CGImage?)?
     private let grid: Grid
     private let wallpaper: Wallpaper
@@ -86,15 +83,13 @@ final class WindowSlide {
         view.layer?.masksToBounds = true
         world.anchorPoint = .zero
         world.bounds = .zero
-        backdrop.addSublayer(wallpaperLayer)
+        backdrop.addSublayer(wallpaper.slideCopy)
         for layer in [backdrop, iconLayer, world] {
             layer.actions = ["position": NSNull(), "bounds": NSNull(), "contents": NSNull(), "sublayers": NSNull()]
             view.layer?.addSublayer(layer)
         }
-        wallpaperLayer.actions = ["position": NSNull(), "bounds": NSNull(), "contents": NSNull()]
         panel.contentView = view
         if let screen = NSScreen.main, let primary = NSScreen.screens.first {
-            loadWallpaper(on: screen)
             let area = workspaceArea(on: screen)
             refreshIcons(in: CGRect(x: area.minX, y: primary.frame.maxY - area.maxY,
                                     width: area.width, height: area.height), on: screen)
@@ -118,24 +113,12 @@ final class WindowSlide {
         }
     }
 
-    /// Lays out this panel's copy of the wallpaper, again only after it changes.
-    @discardableResult
-    private func loadWallpaper(on screen: NSScreen) -> Bool {
-        guard let loaded = wallpaper.current else { return false }
-        if loaded.key == wallpaperKey { return true }
-        let new = WallpaperPlacement(grid: grid, screenSize: screen.frame.size, scale: loaded.scale)
-        new.configure(wallpaperLayer, image: loaded.image, backingScale: screen.backingScaleFactor)
-        placement = new
-        wallpaperKey = loaded.key
-        return true
-    }
-
     func cancel() {
         token = nil
         visible = false
         panel.orderOut(nil)
         world.removeAllAnimations()
-        wallpaperLayer.removeAllAnimations()
+        wallpaper.endSlide()
         for layer in windowLayers.values { layer.removeFromSuperlayer() }
         windowLayers = [:]
         carried = nil
@@ -351,13 +334,12 @@ final class WindowSlide {
         let newViewport = frame.intersection(screen.visibleFrame.insetBy(dx: inset, dy: inset))
         guard !newViewport.isEmpty else { cancel(); ready(); return }
         // Without the wallpaper there is nothing to hide the real windows behind.
-        guard loadWallpaper(on: screen) else {
+        guard wallpaper.prepareSlide() else {
             cancel()
             ready()
             debugLog("window slide skipped: no wallpaper")
             return
         }
-        placement?.moves = settings[.parallax]
         // Mid-slide the canvas stays as it is; only the camera's destination changes.
         if !continuing {
             viewport = newViewport
@@ -409,28 +391,24 @@ final class WindowSlide {
 
         let began = begunAt
         func run() {
-            guard let placement else { return }
             let path = next.samples()
             // A reversal travels a little past its start before turning back.
             for point in path { cells.formUnion(self.cells(between: point, end)) }
             layOut()
             let onGrid = path.map { gridPoint($0) }
-            let behind = onGrid.map { placement.position(column: $0.x, row: $0.y) }
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            for (layer, points, key) in [(world, path, "camera"), (wallpaperLayer, behind, "parallax")] {
-                layer.position = points[points.count - 1]
-                let animation = CAKeyframeAnimation(keyPath: "position")
-                animation.values = points.map { NSValue(point: $0) }
-                animation.duration = duration
-                layer.add(animation, forKey: key)
-            }
+            world.position = path[path.count - 1]
+            let animation = CAKeyframeAnimation(keyPath: "position")
+            animation.values = path.map { NSValue(point: $0) }
+            animation.duration = duration
+            world.add(animation, forKey: "camera")
+            wallpaper.slide(to: index, through: onGrid, duration: duration)
             CATransaction.commit()
             CATransaction.flush()
             motion = next
             motionStart = CACurrentMediaTime()
             endTime = motionStart + duration
-            wallpaper.follow(onGrid, duration: duration)
             if visible {
                 ready()
             } else {

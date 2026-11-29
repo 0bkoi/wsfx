@@ -143,6 +143,11 @@ final class PeekWindow {
 
     /// Each cell shows the part of the wallpaper its workspace shows, dimmed.
     private func updateCellBackgrounds() {
+        guard PeekSettings.load()[.peekWallpaper] else {
+            wallpaperPath = nil
+            cells.forEach { $0.contents = nil }
+            return
+        }
         guard let loaded = wallpaper.current else { return }
         let key = loaded.key
         guard key != wallpaperPath,

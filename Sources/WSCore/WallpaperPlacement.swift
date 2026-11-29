@@ -18,9 +18,10 @@ public struct WallpaperPlacement {
     public var imageSize: CGSize { CGSize(width: screenSize.width * scale, height: screenSize.height * scale) }
 
     /// Bottom-left based position of the image for a camera anywhere on the grid.
+    /// A slide curve that overshoots stops at the image's edge instead of showing past it.
     public func position(column: CGFloat, row: CGFloat) -> CGPoint {
-        let fx = moves && grid.cols > 1 ? column / CGFloat(grid.cols - 1) : 0.5
-        let fy = moves && grid.rows > 1 ? row / CGFloat(grid.rows - 1) : 0.5
+        let fx = moves && grid.cols > 1 ? min(max(column / CGFloat(grid.cols - 1), 0), 1) : 0.5
+        let fy = moves && grid.rows > 1 ? min(max(row / CGFloat(grid.rows - 1), 0), 1) : 0.5
         return CGPoint(x: -screenSize.width * (scale - 1) * fx, y: -screenSize.height * (scale - 1) * (1 - fy))
     }
 

@@ -93,6 +93,8 @@ struct Controls: View {
             }
             section("Overview map", enabled: .peek) {
                 Text("The grid shown briefly on each switch.").font(.caption).foregroundStyle(.secondary)
+                Toggle(ToggleSetting.peekWallpaper.title, isOn: isOn(.peekWallpaper))
+                    .disabled(!(model.toggles[ToggleSetting.peek.key] ?? ToggleSetting.peek.fallback))
             }
             section("Wallpaper", enabled: .wallpaper) {
                 let own = model.toggles[ToggleSetting.wallpaper.key] ?? ToggleSetting.wallpaper.fallback

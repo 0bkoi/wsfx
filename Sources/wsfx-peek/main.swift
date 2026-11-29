@@ -144,14 +144,17 @@ let dispatcher = Dispatcher(grid: grid, backend: backend, transition: desktopTra
     refresh()
 }
 func followActive(animated: Bool, then check: ((Int) -> Void)? = nil) {
+    let ticket = wallpaper.ticket
     DispatchQueue.global(qos: .userInitiated).async {
         guard let active = backend.activeIndex() else { return }
         DispatchQueue.main.async {
-            wallpaper.move(to: active, animated: animated)
+            wallpaper.move(to: active, ticket: ticket, animated: animated)
             check?(active)
         }
     }
 }
+
+wallpaper.onSlideEnd = { followActive(animated: true) }
 
 backend.subscribe {
     // While the dispatcher is switching it reports the end itself; an event then may be for
@@ -174,7 +177,7 @@ _ = DistributedNotificationCenter.default().addObserver(
 // Posted by the dispatcher (or an outside script) with the target index, before Rift switches.
 let gotoObserver = GotoObserver(count: grid.cols * grid.rows) { index in
     // With the window slide on, the slide starts the wallpaper itself so both leave from the same spot.
-    if !PeekSettings.load().windowSlideEnabled { wallpaper.move(to: index, animated: true) }
+    if !PeekSettings.load().windowSlideEnabled { wallpaper.move(to: index, ticket: wallpaper.ticket, animated: true) }
     previewRevision += 1
     pendingIndex = index
     peek.preview(index: index)

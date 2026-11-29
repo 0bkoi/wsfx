@@ -13,6 +13,7 @@
   },
   "overview": {
     "enabled": 1,
+    "wallpaper": 1,
     "highlightSpeed": 1.45,
     "highlightDamping": 0.78,
     "edgeBumpPoints": 10,

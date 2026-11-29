@@ -88,6 +88,7 @@ If wsfx-peek is not running, `wsfx-switch` still switches, just without effects.
 |---|---|---|
 | `grid.columns`, `grid.rows` | 5, 5 | the grid, read row by row from Rift's workspaces |
 | `slide.enabled`, `overview.enabled`, `wallpaper.parallax` | 1 | turn each effect off with 0 |
+| `overview.wallpaper` | 1 | 0: the cells of the map have a plain background |
 | `wallpaper.enabled` | 1 | 0: wsfx sets no wallpaper (so no parallax) and your macOS one stays; the slide draws a capture of it |
 | `slide.durationMs` | 260 | slide duration, 80–800. 0 uses a short fade of the whole desktop instead |
 | `slide.curve` | `[0.45, 0, 0.25, 1]` | cubic bezier control points, as in CSS or Hyprland |

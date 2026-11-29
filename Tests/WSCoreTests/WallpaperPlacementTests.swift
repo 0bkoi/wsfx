@@ -13,3 +13,8 @@ private let placement = WallpaperPlacement(grid: Grid(cols: 5, rows: 5), screenS
 @Test func betweenCellsIsBetweenPositions() {
     #expect(placement.position(column: 0.5, row: 0) == CGPoint(x: -62.5, y: -300))
 }
+
+@Test func overshootingTheGridStopsAtTheImageEdge() {
+    #expect(placement.position(column: -0.2, row: -0.2) == placement.position(of: 0))
+    #expect(placement.position(column: 4.2, row: 4.2) == placement.position(of: 24))
+}

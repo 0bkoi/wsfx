@@ -39,6 +39,8 @@ public extension ToggleSetting {
     /// The three effects, each of which can be turned off on its own.
     static let slide = ToggleSetting(key: "slideEnabled", title: "Workspace slide", fallback: true)
     static let peek = ToggleSetting(key: "peekEnabled", title: "Overview map (peek)", fallback: true)
+    /// Whether the cells of the overview map have the wallpaper behind their windows.
+    static let peekWallpaper = ToggleSetting(key: "peekWallpaper", title: "Wallpaper in cells", fallback: true)
     /// Off, the macOS wallpaper is left alone and the slide draws a capture of it.
     static let wallpaper = ToggleSetting(key: "wallpaperEnabled", title: "wsfx wallpaper", fallback: true)
     static let parallax = ToggleSetting(key: "parallaxEnabled", title: "Wallpaper parallax", fallback: true)
@@ -49,7 +51,7 @@ public extension ToggleSetting {
     /// Log where real windows move around each switch, for chasing flicker.
     static let recordWindowMoves = ToggleSetting(key: "recordWindowMoves", title: "Record window moves (flicker)")
 
-    static let all = [slide, peek, wallpaper, parallax, startFromOldCapture, recordWindowMoves]
+    static let all = [slide, peek, peekWallpaper, wallpaper, parallax, startFromOldCapture, recordWindowMoves]
 }
 
 /// Control points of the slide's cubic bezier, edited by dragging in the panel.

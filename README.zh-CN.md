@@ -88,6 +88,7 @@ wsfx-peek 没有运行时，`wsfx-switch` 照样切换，只是没有效果。
 |---|---|---|
 | `grid.columns`、`grid.rows` | 5、5 | 网格大小，Rift 的工作区按行排列 |
 | `slide.enabled`、`overview.enabled`、`wallpaper.parallax` | 1 | 填 0 分别关掉三个效果 |
+| `overview.wallpaper` | 1 | 0：小地图的格子用纯色底，不垫壁纸 |
 | `wallpaper.enabled` | 1 | 0：wsfx 不设壁纸 (也就没有视差)，保留 macOS 自己的；滑动画面用它的截图做底 |
 | `slide.durationMs` | 260 | 滑动时长，80–800。填 0 改用整个桌面短距离淡出 |
 | `slide.curve` | `[0.45, 0, 0.25, 1]` | 三次贝塞尔控制点，写法同 CSS 和 Hyprland |
