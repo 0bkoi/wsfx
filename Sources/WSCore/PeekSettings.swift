@@ -15,7 +15,7 @@ public struct PeekSettings {
     private static let places: [String: (group: String, name: String)] = [
         "gridColumns": ("grid", "columns"), "gridRows": ("grid", "rows"),
         "slideEnabled": ("slide", "enabled"), "windowSlideMs": ("slide", "durationMs"), "slideCurve": ("slide", "curve"),
-        "slideGapPoints": ("slide", "gapPoints"), "slideOuterGapPoints": ("slide", "outerGapPoints"),
+        "slideGapPoints": ("slide", "gapPoints"),
         "switchLeadMs": ("slide", "switchLeadMs"), "startFromOldCapture": ("slide", "startFromOldCapture"),
         "transitionMs": ("slide", "transitionMs"), "transitionDistance": ("slide", "transitionDistance"),
         "peekEnabled": ("overview", "enabled"), "peekWallpaper": ("overview", "wallpaper"),

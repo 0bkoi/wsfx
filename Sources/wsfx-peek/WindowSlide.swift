@@ -2,16 +2,17 @@ import AppKit
 import QuartzCore
 import WSCore
 
-/// All workspaces laid out as one canvas, like the grid itself: each cell holds its
-/// windows' last captures at their Rift frames, cells are spaced by `slideGapPoints`,
-/// and a switch moves the camera across it. A key press mid-slide simply turns the
-/// camera toward the new cell, so any sequence of directions follows the real grid.
+/// The stage of a workspace switch: a panel over everything below the bar that fills a
+/// page per workspace with its windows' last captures, hands the pages to a `SwitchEffect`
+/// to move, and gives the screen back once Rift's real windows are in place.
 ///
 /// The panel draws the whole scene — wallpaper, desktop icons, then window captures —
 /// so it replaces the real windows in one step and hands back in one step. Splitting
-/// that across two windows doubled every shadow while both were up.
+/// that across two windows doubled every shadow while both were up. It reaches the
+/// screen's edges (the Dock stays above it): whatever of the real screen showed beside
+/// it would move on another clock than the pictures.
 ///
-/// A window moved to the other workspace is drawn above the canvas, fixed to the screen,
+/// A window moved to the other workspace is drawn above the pages, fixed to the screen,
 /// and glides to wherever Rift puts it. It and the windows making room for it are drawn
 /// as `WindowPicture`s, which can change size.
 final class WindowSlide {
@@ -22,11 +23,9 @@ final class WindowSlide {
     private let backdrop = CALayer()
     private let iconLayer = CALayer()
     private var icons: (area: CGRect, image: CGImage?)?
-    private let grid: Grid
     private let wallpaper: Wallpaper
+    private let effect: SwitchEffect
     private var refreshingIcons = false
-    /// Canvas origin = top-left of workspace 0's area; moved as a whole.
-    private let world = CALayer()
     private var windowLayers: [UInt32: CALayer] = [:]
     /// The window moving along.
     private var carried: UInt32?
@@ -55,21 +54,16 @@ final class WindowSlide {
     private var begunAt: CFTimeInterval = 0
     private var waitingOn = ""
     private var sinceBegin: Int { Int((CACurrentMediaTime() - begunAt) * 1000) }
-    /// Workspace area and the visible part of it, in top-left based global coordinates.
-    private var area = CGRect.zero
-    private var crop = CGRect.zero
+    /// What the panel covers: in screen coordinates, and the same top-left based.
     private var viewport = CGRect.zero
-    private var stride = CGSize.zero
+    private var crop = CGRect.zero
     private var endTime: CFTimeInterval = 0
-    /// The camera move in progress and when it started.
-    private var motion: Motion?
-    private var motionStart: CFTimeInterval = 0
     private var backingScale: CGFloat = 2
 
     init(shots: WindowShots, grid: Grid, wallpaper: Wallpaper) {
         self.wallpaper = wallpaper
         self.shots = shots
-        self.grid = grid
+        effect = SlideEffect(grid: grid)
         panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.normal.rawValue + 2)
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
@@ -81,23 +75,29 @@ final class WindowSlide {
         let view = NSView()
         view.wantsLayer = true
         view.layer?.masksToBounds = true
-        world.anchorPoint = .zero
-        world.bounds = .zero
         backdrop.addSublayer(wallpaper.slideCopy)
-        for layer in [backdrop, iconLayer, world] {
+        for layer in [backdrop, iconLayer, effect.root] {
             layer.actions = ["position": NSNull(), "bounds": NSNull(), "contents": NSNull(), "sublayers": NSNull()]
             view.layer?.addSublayer(layer)
         }
         panel.contentView = view
         if let screen = NSScreen.main, let primary = NSScreen.screens.first {
-            let area = workspaceArea(on: screen)
-            refreshIcons(in: CGRect(x: area.minX, y: primary.frame.maxY - area.maxY,
-                                    width: area.width, height: area.height), on: screen)
+            refreshIcons(in: coverage(of: screen, below: workspaceArea(on: screen).maxY, primary: primary).crop,
+                         on: screen)
         }
         shots.onUpdate.append { [weak self] _ in
             guard let self, self.visible else { return }
             self.layOut()
         }
+    }
+
+    /// The whole screen up to `top`, where the bar or menu bar starts: in screen
+    /// coordinates, and top-left based as window frames are.
+    private func coverage(of screen: NSScreen, below top: CGFloat, primary: NSScreen) -> (viewport: CGRect, crop: CGRect) {
+        let full = screen.frame
+        let viewport = CGRect(x: full.minX, y: full.minY, width: full.width, height: top - full.minY)
+        return (viewport, CGRect(x: viewport.minX, y: primary.frame.maxY - top,
+                                 width: viewport.width, height: viewport.height))
     }
 
     // Finder draws the icons and labels into its own transparent desktop-level window.
@@ -117,7 +117,6 @@ final class WindowSlide {
         token = nil
         visible = false
         panel.orderOut(nil)
-        world.removeAllAnimations()
         wallpaper.endSlide()
         for layer in windowLayers.values { layer.removeFromSuperlayer() }
         windowLayers = [:]
@@ -129,38 +128,13 @@ final class WindowSlide {
         resizing = []
         live = [:]
         cells = []
-        motion = nil
+        effect.reset()
         shots.sharp = []
     }
 
-    // MARK: Canvas geometry
+    // MARK: Pages
 
-    private func cell(_ index: Int) -> (col: Int, row: Int) { (index % grid.cols, index / grid.cols) }
-
-    /// `world.position` that shows workspace `index` exactly where its real windows are.
-    private func camera(_ index: Int) -> CGPoint {
-        let (col, row) = cell(index)
-        return CGPoint(x: -CGFloat(col) * stride.width - (crop.minX - area.minX),
-                       y: viewport.height + CGFloat(row) * stride.height + (crop.minY - area.minY))
-    }
-
-    /// Fractional grid position the camera shows at `position`.
-    private func gridPoint(_ position: CGPoint) -> CGPoint {
-        CGPoint(x: (-position.x - (crop.minX - area.minX)) / stride.width,
-                y: (position.y - viewport.height - (crop.minY - area.minY)) / stride.height)
-    }
-
-    /// Cells the camera can see anywhere between two positions.
-    private func cells(between a: CGPoint, _ b: CGPoint) -> Set<Int> {
-        let p = gridPoint(a), q = gridPoint(b)
-        let cols = max(0, Int(floor(min(p.x, q.x))))...min(grid.cols - 1, Int(ceil(max(p.x, q.x))))
-        let rows = max(0, Int(floor(min(p.y, q.y))))...min(grid.rows - 1, Int(ceil(max(p.y, q.y))))
-        var out = Set<Int>()
-        for r in rows { for c in cols { out.insert(r * grid.cols + c) } }
-        return out
-    }
-
-    /// Places every captured window of the visible cells on the canvas.
+    /// Places every captured window of the visible workspaces on its page.
     private func layOut() {
         var members = shots.layout()
         // Rift was queried for this switch; prefer its lists for the two ends of the slide.
@@ -177,23 +151,25 @@ final class WindowSlide {
             seen.insert(id)
             if carried != nil && targetIDs.contains(id) {
                 windowLayers.removeValue(forKey: id)?.removeFromSuperlayer()
-                let picture = picture(id, in: world)
+                let picture = picture(id, in: effect.page(m.workspace))
                 picture.layer.zPosition = ranks[id] ?? 0
                 if !resizing.contains(id) { picture.show(shot.content, size: shot.size) }
-                picture.place(canvasFrame(rect, workspace: m.workspace))
+                picture.place(frame(of: rect))
                 continue
             }
             pictures.removeValue(forKey: id)?.layer.removeFromSuperlayer()
             let layer = windowLayers[id] ?? {
                 let l = CALayer()
                 l.actions = ["contents": NSNull(), "position": NSNull(), "bounds": NSNull()]
-                world.addSublayer(l)
                 windowLayers[id] = l
                 return l
             }()
+            // A moved window changes pages.
+            let page = effect.page(m.workspace)
+            if layer.superlayer !== page { page.addSublayer(layer) }
             layer.contents = shot.image
             layer.zPosition = ranks[id] ?? 0
-            layer.frame = canvasFrame(rect, shot: shot, workspace: m.workspace)
+            layer.frame = frame(of: rect, shot: shot)
         }
         for (id, layer) in windowLayers where !seen.contains(id) {
             layer.removeFromSuperlayer()
@@ -206,7 +182,7 @@ final class WindowSlide {
         if let carried, let shot = shots[carried], let rect = live[carried], let root = panel.contentView?.layer {
             let picture = picture(carried, in: root)
             if !resizing.contains(carried) { picture.show(shot.content, size: shot.size) }
-            picture.place(screenFrame(rect))
+            picture.place(frame(of: rect))
         }
         CATransaction.commit()
     }
@@ -222,26 +198,18 @@ final class WindowSlide {
         return new
     }
 
-    /// Where a window body at `rect` on workspace `index` lies on the canvas.
-    private func canvasFrame(_ rect: CGRect, workspace index: Int) -> CGRect {
-        let (col, row) = cell(index)
-        let x = rect.minX - area.minX + CGFloat(col) * stride.width
-        let y = rect.minY - area.minY + CGFloat(row) * stride.height
-        // Layers are bottom-left based: the canvas y axis points down, so it is negated.
-        return CGRect(x: x, y: -(y + rect.height), width: rect.width, height: rect.height)
+    /// Where a window body at `rect` lies on its page, which is also where it lies on the
+    /// panel: layers are bottom-left based, window frames are not.
+    private func frame(of rect: CGRect) -> CGRect {
+        CGRect(x: rect.minX - crop.minX, y: viewport.height - (rect.maxY - crop.minY),
+               width: rect.width, height: rect.height)
     }
 
     /// The same, shadow margins of its capture included.
-    private func canvasFrame(_ rect: CGRect, shot: WindowShot, workspace index: Int) -> CGRect {
-        let body = canvasFrame(rect, workspace: index)
+    private func frame(of rect: CGRect, shot: WindowShot) -> CGRect {
+        let body = frame(of: rect)
         return CGRect(x: body.minX - shot.left, y: body.minY - shot.bottom,
                       width: body.width + shot.left + shot.right, height: body.height + shot.top + shot.bottom)
-    }
-
-    /// Where the carried window lies; it does not move with the canvas.
-    private func screenFrame(_ rect: CGRect) -> CGRect {
-        CGRect(x: rect.minX - crop.minX, y: viewport.height - (rect.maxY - crop.minY),
-               width: rect.width, height: rect.height)
     }
 
     // MARK: Following a re-tile
@@ -267,8 +235,7 @@ final class WindowSlide {
                 stale[window] = now
                 resizing.insert(window)
             }
-            pictures[window]?.glide(to: window == carried ? screenFrame(bounds) : canvasFrame(bounds, workspace: targetIndex),
-                                    duration: glideTime(), timing: timing(curve))
+            pictures[window]?.glide(to: frame(of: bounds), duration: glideTime(), timing: timing(curve))
             endTime = max(endTime, now + glideTime())
         }
         // Give the app a moment to draw at its new size, then fetch that.
@@ -315,11 +282,6 @@ final class WindowSlide {
                ready: @escaping () -> Void) {
         // A turn can only reuse the canvas if the same window (or none) is coming along.
         let continuing = visible && panel.isVisible && window == carried
-        // Position as drawn, so a turn never jumps; the speed comes from the move's own math,
-        // whose clock runs a few ms off the render server's.
-        let elapsed = CACurrentMediaTime() - motionStart
-        let current = world.presentation()?.position ?? world.position
-        let speed = motion?.velocity(at: elapsed) ?? .zero
         if !continuing { cancel() }
         let id = UUID()
         token = id
@@ -327,12 +289,10 @@ final class WindowSlide {
         waitingOn = ""
         confirmed = false
         refreshedAfterConfirm = false
-        let frame = CGRect(x: rect.minX, y: (NSScreen.screens.first ?? screen).frame.maxY - rect.maxY, width: rect.width, height: rect.height)
-        // Outer gaps are measured from the usable screen, before SketchyBar
-        // further clips the top. Keep these margins live on both slide axes.
-        let inset = min(60, max(0, settings["slideOuterGapPoints"] ?? 10))
-        let newViewport = frame.intersection(screen.visibleFrame.insetBy(dx: inset, dy: inset))
-        guard !newViewport.isEmpty else { cancel(); ready(); return }
+        let primary = NSScreen.screens.first ?? screen
+        let area = CGRect(x: rect.minX, y: primary.frame.maxY - rect.maxY, width: rect.width, height: rect.height)
+        let covered = coverage(of: screen, below: area.maxY, primary: primary)
+        guard !covered.viewport.isEmpty else { cancel(); ready(); return }
         // Without the wallpaper there is nothing to hide the real windows behind.
         guard wallpaper.prepareSlide() else {
             cancel()
@@ -340,23 +300,18 @@ final class WindowSlide {
             debugLog("window slide skipped: no wallpaper")
             return
         }
-        // Mid-slide the canvas stays as it is; only the camera's destination changes.
+        // Mid-move the stage stays as it is; only the effect's destination changes.
         if !continuing {
-            viewport = newViewport
-            area = rect
-            crop = CGRect(x: viewport.minX, y: rect.minY + frame.maxY - viewport.maxY,
-                          width: viewport.width, height: viewport.height)
-            let spacing = settings[.slideGap]
-            stride = CGSize(width: viewport.width + spacing, height: viewport.height + spacing)
+            (viewport, crop) = covered
+            effect.setUp(pageSize: viewport.size, settings: settings)
             panel.setFrame(viewport, display: true)
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             backdrop.frame = CGRect(origin: CGPoint(x: screen.frame.minX - viewport.minX, y: screen.frame.minY - viewport.minY),
                                     size: screen.frame.size)
-            iconLayer.frame = CGRect(x: frame.minX - viewport.minX, y: frame.minY - viewport.minY,
-                                     width: frame.width, height: frame.height)
+            iconLayer.frame = CGRect(origin: .zero, size: viewport.size)
             iconLayer.contentsScale = screen.backingScaleFactor
-            iconLayer.contents = icons.flatMap { $0.area == rect ? $0.image : nil }
+            iconLayer.contents = icons.flatMap { $0.area == crop ? $0.image : nil }
             CATransaction.commit()
         }
         sourceIndex = continuing ? targetIndex : from
@@ -376,39 +331,27 @@ final class WindowSlide {
         backingScale = screen.backingScaleFactor
         let scale = backingScale
         shots.sharp = Set(sourceIDs + targetIDs + along)
-        let base = settings[.slideMs] / 1000
-        let start = continuing ? current : camera(sourceIndex)
-        let end = camera(index)
+        let plan = effect.plan(from: sourceIndex, to: index, continuing: continuing, settings: settings)
+        let duration = plan.duration
+        // A re-tiled window glides on the slide's curve.
         let curve = settings.curve(SlideCurve.key, fallback: SlideCurve.fallback)
-        let next = continuing
-            ? Motion.turn(from: start, to: end, duration: base, velocity: speed, curve: curve)
-            : Motion(from: start, to: end, duration: base, curve: curve)
-        let duration = next.duration
         if settings[.recordWindowMoves] {
             recorder.record(Array(Set(source + target + along)).filter { $0 != 0 }, seconds: duration + 1,
                             label: "\(sourceIndex) -> \(index)")
         }
 
         let began = begunAt
+        let covering = crop
         func run() {
-            let path = next.samples()
-            // A reversal travels a little past its start before turning back.
-            for point in path { cells.formUnion(self.cells(between: point, end)) }
+            cells.formUnion(plan.visible)
             layOut()
-            let onGrid = path.map { gridPoint($0) }
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            world.position = path[path.count - 1]
-            let animation = CAKeyframeAnimation(keyPath: "position")
-            animation.values = path.map { NSValue(point: $0) }
-            animation.duration = duration
-            world.add(animation, forKey: "camera")
-            wallpaper.slide(to: index, through: onGrid, duration: duration)
+            effect.run()
+            wallpaper.slide(to: index, through: plan.wallpaperPath, duration: duration)
             CATransaction.commit()
             CATransaction.flush()
-            motion = next
-            motionStart = CACurrentMediaTime()
-            endTime = motionStart + duration
+            endTime = CACurrentMediaTime() + duration
             if visible {
                 ready()
             } else {
@@ -429,7 +372,7 @@ final class WindowSlide {
             // Finder and parked-edge updates are for the next slide. Let the keypress
             // finish before asking WindowServer for two more high-resolution images.
             DispatchQueue.main.asyncAfter(deadline: .now() + duration + 0.5) {
-                if self.begunAt == began && !self.visible { self.refreshIcons(in: rect, on: screen) }
+                if self.begunAt == began && !self.visible { self.refreshIcons(in: covering, on: screen) }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + duration) { self.finishIfDone(id) }
         }

@@ -93,7 +93,6 @@ wsfx-peek 没有运行时，`wsfx-switch` 照样切换，只是没有效果。
 | `slide.durationMs` | 260 | 滑动时长，80–800。填 0 改用整个桌面短距离淡出 |
 | `slide.curve` | `[0.45, 0, 0.25, 1]` | 三次贝塞尔控制点，写法同 CSS 和 Hyprland |
 | `slide.gapPoints` | 96 | 工作区之间露出的壁纸宽度，0–800 |
-| `slide.outerGapPoints` | 10 | 滑动画面四周的留边，0–60，与 Rift 的外间距一致 |
 | `slide.switchLeadMs` | 60 | 画面先动多久再让 Rift 切换，0–250 |
 | `slide.startFromOldCapture` | 0 | 1：不等新截图。停顿后再切会快一些（测试机上约 0.1 秒），但新图到达时内容可能跳一下 |
 | `slide.transitionMs`、`slide.transitionDistance` | 160、96 | `durationMs` 为 0 时的淡出效果；`transitionMs` 填 0 两种过渡都关 |
