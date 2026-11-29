@@ -6,10 +6,18 @@ import WSCore
 enum WindowCapture {
     private static let catalog = Catalog()
 
+    /// JankyBorders is a bare executable: its windows carry no application name.
+    private static func isBorders(_ pid: pid_t) -> Bool {
+        var name = [CChar](repeating: 0, count: 64)
+        return proc_name(pid, &name, UInt32(name.count)) > 0 && String(cString: name) == "borders"
+    }
+
     /// SCWindow references can be reused across position changes. Refresh the index
     /// when new window IDs appear so known windows need no lookup before the switch.
     private actor Catalog {
         private var windows: [UInt32: SCWindow] = [:]
+        /// JankyBorders' windows among them, as of the last query.
+        private(set) var borders: [SCWindow] = []
         private var pending: Task<[UInt32: SCWindow]?, Never>?
         private var lastQuery = -Double.infinity
 
@@ -48,7 +56,10 @@ enum WindowCapture {
         }
 
         private func update(from query: Task<[UInt32: SCWindow]?, Never>) async {
-            if let result = await query.value { windows = result }
+            if let result = await query.value {
+                windows = result
+                borders = result.values.filter { $0.owningApplication.map { isBorders($0.processID) } ?? false }
+            }
             pending = nil
         }
     }
@@ -76,23 +87,21 @@ enum WindowCapture {
     }
 
     /// The border window of each of `ids` that has one, and its reach beyond the window.
+    ///
+    /// Not through `CGWindowList`: off the main thread it stalls the slide (see `WindowServer`).
     private static func borderWindows(of ids: [UInt32]) async -> [UInt32: (window: SCWindow, outset: CGFloat)] {
-        let all = CGWindowListCopyWindowInfo(.optionAll, 0) as? [[String: Any]] ?? []
-        let borders: [(id: UInt32, frame: CGRect)] = all.compactMap {
-            guard $0[kCGWindowOwnerName as String] as? String == "borders",
-                  let id = $0[kCGWindowNumber as String] as? UInt32,
-                  let bounds = $0[kCGWindowBounds as String] as? [String: Any],
-                  let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return nil }
-            return (id, frame)
+        let candidates = await catalog.borders
+        let byID = Dictionary(candidates.map { ($0.windowID, $0) }) { a, _ in a }
+        let borders: [(id: UInt32, frame: CGRect)] = byID.keys.compactMap { id in
+            WindowServer.bounds(id).map { (id, $0) }
         }
-        guard !borders.isEmpty else { return [:] }
-        var found: [UInt32: (id: UInt32, outset: CGFloat)] = [:]
+        var found: [UInt32: (window: SCWindow, outset: CGFloat)] = [:]
         for id in ids {
-            found[id] = WindowShots.windowBounds(id).flatMap { borderWindow(around: $0, among: borders) }
+            guard let match = WindowServer.bounds(id).flatMap({ borderWindow(around: $0, among: borders) }),
+                  let window = byID[match.id] else { continue }
+            found[id] = (window, match.outset)
         }
-        let windows = await catalog.matching(Set(found.values.map(\.id)))
-        let byID = Dictionary(windows.map { ($0.windowID, $0) }) { a, _ in a }
-        return found.compactMapValues { match in byID[match.id].map { ($0, match.outset) } }
+        return found
     }
 
     /// A border alone: nothing but the ring, whether or not its window is on screen.

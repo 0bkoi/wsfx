@@ -453,7 +453,9 @@ final class WindowSlide {
         }
         // Includes a bounded wait for the workspace change notification.
         DispatchQueue.main.asyncAfter(deadline: .now() + budget + duration + 0.6) {
-            if self.token == id { self.cancel() }
+            guard self.token == id else { return }
+            debugLog("window slide timed out: confirmed=\(self.confirmed) refreshed=\(self.refreshedAfterConfirm)")
+            self.cancel()
         }
     }
 
