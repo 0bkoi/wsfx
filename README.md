@@ -1,6 +1,6 @@
 # wsfx
 
-Hyprland-style workspace effects for the [Rift](https://github.com/acsandmann/rift) window manager on macOS. wsfx runs alongside Rift: it does not replace it, and SIP stays enabled.
+Workspaces on a map. wsfx treats the virtual workspaces of the [Rift](https://github.com/acsandmann/rift) window manager as a 2D grid and animates your moves across it on macOS: transitions, a live overview map and a parallax wallpaper. It runs alongside Rift without replacing it, and SIP stays enabled.
 
 [中文说明](README.zh-CN.md)
 
@@ -8,26 +8,39 @@ Hyprland-style workspace effects for the [Rift](https://github.com/acsandmann/ri
 
 ## What you get
 
-Rift's virtual workspaces are treated as a grid (5×5 by default), and moving between neighbours looks like moving a camera over it.
+**Moving around a grid.** 5×5 by default, in four directions. Every effect knows which way you are going.
 
-- **Workspace slide.** The windows of both workspaces slide in the direction you move, with a gap of wallpaper between them. The duration, gap and bezier curve are adjustable.
-- **Moving a window along.** The focused window can be taken to a neighbouring workspace: it stays on screen while the workspaces slide, and glides to its new place and size as the windows there make room.
-- **Key presses that keep up.** Pressing again mid-slide turns the camera towards the new target. Rift is sent one switch at a time, and presses that outrun it only move the destination instead of queueing.
-- **Overview map.** A small map of the whole grid with window thumbnails appears on every workspace change, and nudges when you push past an edge.
-- **Parallax wallpaper.** An enlarged wallpaper shifts with your position on the grid.
-- **Settings panel.** A floating translucent panel to switch each effect on or off, drag the curve, pick the wallpaper and its zoom, and see a timing chart of recent switches.
+**Six transitions**, each with its own duration and timing curve:
 
-The slide, the map and the parallax can each be turned off.
+| Effect | |
+|---|---|
+| `slide` | the grid pans under a camera, with a gap of wallpaper between workspaces |
+| `dissolve` | one workspace fades into the other |
+| `blinds` | slats open onto the new one, upright or flat to match the direction |
+| `cover` | the new one comes in on top while the old one draws back |
+| `circle` | the new one grows out of a circle, from the leading edge or the middle |
+| `cube` | the two turn like neighbouring faces of a cube |
+
+**Taking a window along.** The focused window stays on screen while the workspaces change behind it, then glides to its new place and size as the windows there make room.
+
+**Key presses that keep up.** Press again mid-way and the animation heads for the new target (`slide` turns smoothly, `dissolve` blends on, the others start over from the last target). Rift is sent one switch at a time; presses that outrun it move the destination instead of queueing.
+
+**Overview map.** The whole grid with window thumbnails appears on every change and nudges when you push past an edge.
+
+**Parallax wallpaper.** An enlarged picture shifts with your position on the grid, whatever the transition.
+
+**A settings panel.** A floating translucent panel: pick an effect and tune it, drag the curve, choose the wallpaper, and see a timing chart of recent switches. Each part can be turned off.
 
 ![The settings panel stays on top while the slide plays, here with the overview map turned off](docs/panel.gif)
 
 ## What to expect
 
-- The slide draws **still images** of your windows (taken with ScreenCaptureKit), so video and animations pause for its duration.
-- The slide plays for the neighbour bindings handled by `wsfx-switch`, with or without a window. Jumping to a workspace by number, or from a status bar, updates the map and wallpaper without a slide.
+- Transitions are drawn from **still images** of your windows (ScreenCaptureKit), so video and animations pause while one plays.
+- They play for the neighbour bindings handled by `wsfx-switch`, with or without a window. Jumping to a workspace by number, or from a status bar, updates the map and wallpaper only.
 - Only the **main display** is handled. Multiple displays are untested.
+- Window borders drawn by another program, such as JankyBorders, are not in the images: they appear when the transition ends.
 - While a moved window changes size, its old capture is shown at its own size until a new one arrives.
-- Tested with Rift 0.8.5: after a move-and-follow, the windows left behind are only resized when you return to their workspace. That is Rift's behaviour, not something wsfx changes; a fix is proposed in [rift#726](https://github.com/acsandmann/rift/pull/726).
+- With Rift up to 0.8.7, windows left behind by a move-and-follow are only resized when you return to their workspace. This is fixed upstream ([rift#726](https://github.com/acsandmann/rift/pull/726)), for releases after those.
 - It uses **private SkyLight calls** (window positions, panel blur), which a macOS update may break.
 - Developed and tested on one machine: macOS 15.7 on Apple Silicon, with a fork of Rift 0.8.5. Only `rift-cli query workspaces`, `execute workspace switch`, `execute workspace move-window` and `subscribe` are used.
 
@@ -90,13 +103,13 @@ If wsfx-peek is not running, `wsfx-switch` still switches, just without effects.
 | `slide.enabled`, `overview.enabled`, `wallpaper.parallax` | 1 | turn each effect off with 0 |
 | `overview.wallpaper` | 1 | 0: the cells of the map have a plain background |
 | `wallpaper.enabled` | 1 | 0: wsfx sets no wallpaper (so no parallax) and your macOS one stays; the slide draws a capture of it |
-| `slide.durationMs` | 260 | slide duration, 80–800. 0 uses a short fade of the whole desktop instead |
-| `slide.curve` | `[0.45, 0, 0.25, 1]` | cubic bezier control points, as in CSS or Hyprland |
-| `slide.effect` | `slide` | `slide`, `dissolve`, `blinds`, `cover`, `circle` or `cube`; `slide.gapPoints` applies to `slide` only |
-| `<effect>.durationMs`, `<effect>.curve` | | each of the other effects keeps its own timing, in a group named after it |
+| `slide.effect` | `slide` | `slide`, `dissolve`, `blinds`, `cover`, `circle` or `cube` |
+| `slide.durationMs` | 260 | duration of `slide`, 80–800. 0 replaces all effects with a short fade of the whole desktop |
+| `slide.curve` | `[0.45, 0, 0.25, 1]` | timing of `slide`: cubic bezier control points, as in CSS or Hyprland |
+| `slide.gapPoints` | 96 | wallpaper shown between workspaces in `slide`, 0–800 |
+| `<effect>.durationMs`, `<effect>.curve` | | the other effects keep their own timing, in a group named after each |
 | `blinds.slats`, `blinds.direction` | 12, `follow` | 4–30; `follow`, `horizontal` or `vertical` |
 | `circle.origin` | `edge` | `edge` (the side the switch heads for) or `center` |
-| `slide.gapPoints` | 96 | wallpaper shown between workspaces, 0–800 |
 | `slide.switchLeadMs` | 60 | head start of the picture before Rift switches underneath, 0–250 |
 | `slide.startFromOldCapture` | 0 | 1: never wait for a fresh capture. Starts sooner after a pause (about 0.1 s on the test machine), but content may jump as the new image arrives |
 | `slide.transitionMs`, `slide.transitionDistance` | 160, 96 | the fade used when `durationMs` is 0; `transitionMs` 0 disables both transitions |
@@ -115,7 +128,9 @@ If wsfx-peek is not running, `wsfx-switch` still switches, just without effects.
 | `wsfx-peek` | the one resident program: draws the wallpaper, decides the target, plays the slide, shows the map, tells Rift to switch |
 | `wsfx-panel` | the settings panel |
 
-A switch: wsfx-peek asks Rift where you are, covers the screen with a picture of that workspace, starts the slide, then has Rift switch underneath, and removes the picture once the real windows are in place. The decisions that do not need a screen live in `Sources/WSCore` and are covered by `swift test`. The floating window shell in `Sources/FloatKit` does not depend on the rest.
+A switch: wsfx-peek asks Rift where you are, covers the screen below the bar with a picture of that workspace, starts the effect, then has Rift switch underneath, and removes the picture once the real windows are in place.
+
+Each workspace is drawn as a page. `WindowSlide` fills the pages and deals with captures and Rift; a `SwitchEffect` only places and animates them, so a new transition is a small class plus its entry in `SwitchStyle`, which also declares the settings the panel shows for it. The decisions that do not need a screen live in `Sources/WSCore` and are covered by `swift test`. The floating window shell in `Sources/FloatKit` does not depend on the rest.
 
 The run log is `~/Library/Logs/wsfx.log`.
 

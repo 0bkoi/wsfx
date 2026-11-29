@@ -1,6 +1,6 @@
 # wsfx
 
-给 macOS 上的 [Rift](https://github.com/acsandmann/rift) 窗口管理器加上类似 Hyprland 的工作区效果。wsfx 和 Rift 并行运行，不替换它，也不需要关闭 SIP。
+把工作区摆成一张地图。wsfx 把 macOS 上 [Rift](https://github.com/acsandmann/rift) 窗口管理器的虚拟工作区看作二维网格，给你在上面的移动配上动画：切换效果、总览小地图和视差壁纸。它和 Rift 并行运行，不替换它，也不需要关闭 SIP。
 
 [English](README.md)
 
@@ -8,27 +8,40 @@
 
 ## 提供什么
 
-把 Rift 的虚拟工作区看作一张网格（默认 5×5），在相邻工作区之间切换就像在上面移动镜头。
+**在网格里走**：默认 5×5，上下左右四个方向。每种效果都知道你往哪边走。
 
-- **整屏滑动**：两个工作区的窗口朝移动方向滑动，中间露出一段壁纸。时长、间距和贝塞尔曲线可调。
-- **带着窗口走**：把聚焦的窗口带到相邻工作区。它留在屏幕上，背景的工作区滑动，它平滑地移到新位置和大小，那边的窗口同时让出位置。
-- **连按跟得上**：滑动途中再按，镜头直接转向新目标。同一时间只叫 Rift 切换一次，来不及处理的按键只改变目的地，不排队。
-- **总览小地图**：每次工作区变化时弹出整张网格和窗口缩略图，撞到边界时晃一下。
-- **壁纸视差**：放大的壁纸随你在网格里的位置平移。
-- **调参面板**：置顶的半透明浮窗，可以单独开关各个效果、拖动曲线、换壁纸和调缩放、查看最近几次切换的时间图。界面是英文的。
+**六种切换效果**，各自记时长和曲线：
 
-滑动、小地图、视差可以分别关掉。
+| 效果 | 样子 |
+|---|---|
+| `slide` 平移 | 镜头在网格上移动，工作区之间露出一段壁纸 |
+| `dissolve` 叠化 | 一个工作区淡成另一个 |
+| `blinds` 百叶窗 | 叶片打开露出新画面，横竖跟随切换方向 |
+| `cover` 覆盖 | 新的盖上来，旧的向后退 |
+| `circle` 圆形扩散 | 新画面从一个圆里长出来，圆心在前进方向一侧或正中 |
+| `cube` 立方体 | 两个工作区像立方体相邻两面那样转过去 |
+
+**带着窗口走**：聚焦的窗口留在屏幕上，背后换工作区，然后它平滑地移到新位置和大小，那边的窗口同时让出位置。
+
+**连按跟得上**：途中再按，动画转向新目标 (`slide` 平滑拐弯，`dissolve` 接着叠，其他效果从上一个目标重新开始)。同一时间只叫 Rift 切换一次，来不及处理的按键只改变目的地，不排队。
+
+**总览小地图**：每次切换弹出整张网格和窗口缩略图，撞到边界时晃一下。
+
+**壁纸视差**：放大的壁纸随你在网格里的位置平移，用哪种效果都一样。
+
+**调参面板**：置顶的半透明浮窗，选效果和调参数、拖曲线、换壁纸、查看最近几次切换的时间图。各部分都能单独关掉。界面是英文的。
 
 ![调参面板浮在上面，这一段关掉了小地图](docs/panel.gif)
 
 ## 先说清楚
 
-- 滑动画面用的是窗口的**静态截图**（ScreenCaptureKit），这段时间里视频和动画是停住的。
-- 只有交给 `wsfx-switch` 的相邻方向快捷键 (带不带窗口都行) 有滑动。数字键直跳、点状态栏切换只更新小地图和壁纸。
+- 效果是用窗口的**静态截图**画的 (ScreenCaptureKit)，播放期间视频和动画是停住的。
+- 只有交给 `wsfx-switch` 的相邻方向快捷键 (带不带窗口都行) 有效果。数字键直跳、点状态栏切换只更新小地图和壁纸。
 - 只处理**主显示器**，多显示器没有测过。
+- 其他程序画的窗口边框 (如 JankyBorders) 不在截图里，效果结束时才出现。
 - 带走的窗口改变大小时，先按原大小显示旧截图，新截图到了再换上。
-- 在 Rift 0.8.5 上测试：带着窗口走之后，留下的窗口要等你回到那个工作区才改尺寸。这是 Rift 的行为，wsfx 不处理；修复已提交为 [rift#726](https://github.com/acsandmann/rift/pull/726)。
-- 用到了 **SkyLight 私有接口**（读取窗口位置、面板模糊），macOS 更新后可能失效。
+- Rift 0.8.7 及以前：带着窗口走之后，留下的窗口要等你回到那个工作区才改尺寸。上游已修复 ([rift#726](https://github.com/acsandmann/rift/pull/726))，之后的版本才包含。
+- 用到了 **SkyLight 私有接口** (读取窗口位置、面板模糊)，macOS 更新后可能失效。
 - 只在一台机器上开发和测试过：Apple Silicon、macOS 15.7、Rift 0.8.5 的一个分支。只用到 `rift-cli query workspaces`、`execute workspace switch`、`execute workspace move-window` 和 `subscribe`。
 
 ## 安装
@@ -90,13 +103,13 @@ wsfx-peek 没有运行时，`wsfx-switch` 照样切换，只是没有效果。
 | `slide.enabled`、`overview.enabled`、`wallpaper.parallax` | 1 | 填 0 分别关掉三个效果 |
 | `overview.wallpaper` | 1 | 0：小地图的格子用纯色底，不垫壁纸 |
 | `wallpaper.enabled` | 1 | 0：wsfx 不设壁纸 (也就没有视差)，保留 macOS 自己的；滑动画面用它的截图做底 |
-| `slide.durationMs` | 260 | 滑动时长，80–800。填 0 改用整个桌面短距离淡出 |
-| `slide.curve` | `[0.45, 0, 0.25, 1]` | 三次贝塞尔控制点，写法同 CSS 和 Hyprland |
-| `slide.effect` | `slide` | `slide` (平移)、`dissolve` (叠化)、`blinds` (百叶窗)、`cover` (覆盖)、`circle` (圆形扩散) 或 `cube` (立方体)；`slide.gapPoints` 只用于 `slide` |
+| `slide.effect` | `slide` | `slide`、`dissolve`、`blinds`、`cover`、`circle` 或 `cube` |
+| `slide.durationMs` | 260 | `slide` 的时长，80–800。填 0 则所有效果换成整个桌面的短淡出 |
+| `slide.curve` | `[0.45, 0, 0.25, 1]` | `slide` 的曲线：三次贝塞尔控制点，写法同 CSS 和 Hyprland |
+| `slide.gapPoints` | 96 | `slide` 中工作区之间露出的壁纸宽度，0–800 |
 | `<效果名>.durationMs`、`<效果名>.curve` | | 其他效果各记各的时长和曲线，放在以效果命名的分组里 |
 | `blinds.slats`、`blinds.direction` | 12、`follow` | 叶片数 4–30；`follow` (跟随切换方向)、`horizontal` 或 `vertical` |
 | `circle.origin` | `edge` | `edge` (切换方向那一侧) 或 `center` |
-| `slide.gapPoints` | 96 | 工作区之间露出的壁纸宽度，0–800 |
 | `slide.switchLeadMs` | 60 | 画面先动多久再让 Rift 切换，0–250 |
 | `slide.startFromOldCapture` | 0 | 1：不等新截图。停顿后再切会快一些（测试机上约 0.1 秒），但新图到达时内容可能跳一下 |
 | `slide.transitionMs`、`slide.transitionDistance` | 160、96 | `durationMs` 为 0 时的淡出效果；`transitionMs` 填 0 两种过渡都关 |
@@ -115,7 +128,9 @@ wsfx-peek 没有运行时，`wsfx-switch` 照样切换，只是没有效果。
 | `wsfx-peek` | 唯一的常驻程序：画壁纸、决定目标、播放滑动、显示小地图、叫 Rift 切换 |
 | `wsfx-panel` | 调参面板 |
 
-一次切换的过程：wsfx-peek 向 Rift 查当前位置，用当前工作区的画面盖住屏幕并开始滑动，再让 Rift 在下面切换，等真实窗口到位后撤掉画面。不依赖屏幕的判断逻辑在 `Sources/WSCore`，`swift test` 覆盖的是这部分。浮窗外壳 `Sources/FloatKit` 不依赖其他部分。
+一次切换的过程：wsfx-peek 向 Rift 查当前位置，用当前工作区的画面盖住状态栏以下的屏幕并开始播放效果，再让 Rift 在下面切换，等真实窗口到位后撤掉画面。
+
+每个工作区画成一张"页"。`WindowSlide` 负责往页里放窗口、处理截图和 Rift；`SwitchEffect` 只管摆放和移动这些页。所以加一种新效果就是写一个小类，再在 `SwitchStyle` 里登记一项，面板上显示哪些参数也在那里声明。不依赖屏幕的判断逻辑在 `Sources/WSCore`，`swift test` 覆盖的是这部分。浮窗外壳 `Sources/FloatKit` 不依赖其他部分。
 
 运行记录在 `~/Library/Logs/wsfx.log`。
 
