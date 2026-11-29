@@ -59,3 +59,10 @@ public enum SlideCurve {
     public static let key = "slideCurve"
     public static let fallback = [0.45, 0, 0.25, 1]
 }
+
+/// How a switch is drawn.
+public enum SwitchStyle: String, CaseIterable {
+    case slide, dissolve, blinds
+    public static let key = "slideEffect"
+    public var title: String { rawValue.capitalized }
+}

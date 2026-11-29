@@ -92,6 +92,7 @@ wsfx-peek 没有运行时，`wsfx-switch` 照样切换，只是没有效果。
 | `wallpaper.enabled` | 1 | 0：wsfx 不设壁纸 (也就没有视差)，保留 macOS 自己的；滑动画面用它的截图做底 |
 | `slide.durationMs` | 260 | 滑动时长，80–800。填 0 改用整个桌面短距离淡出 |
 | `slide.curve` | `[0.45, 0, 0.25, 1]` | 三次贝塞尔控制点，写法同 CSS 和 Hyprland |
+| `slide.effect` | `slide` | `slide`、`dissolve` (叠化) 或 `blinds` (百叶窗)；曲线和间隔只用于 `slide` |
 | `slide.gapPoints` | 96 | 工作区之间露出的壁纸宽度，0–800 |
 | `slide.switchLeadMs` | 60 | 画面先动多久再让 Rift 切换，0–250 |
 | `slide.startFromOldCapture` | 0 | 1：不等新截图。停顿后再切会快一些（测试机上约 0.1 秒），但新图到达时内容可能跳一下 |

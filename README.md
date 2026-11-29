@@ -92,6 +92,7 @@ If wsfx-peek is not running, `wsfx-switch` still switches, just without effects.
 | `wallpaper.enabled` | 1 | 0: wsfx sets no wallpaper (so no parallax) and your macOS one stays; the slide draws a capture of it |
 | `slide.durationMs` | 260 | slide duration, 80–800. 0 uses a short fade of the whole desktop instead |
 | `slide.curve` | `[0.45, 0, 0.25, 1]` | cubic bezier control points, as in CSS or Hyprland |
+| `slide.effect` | `slide` | `slide`, `dissolve` or `blinds`; the curve and gap apply to `slide` only |
 | `slide.gapPoints` | 96 | wallpaper shown between workspaces, 0–800 |
 | `slide.switchLeadMs` | 60 | head start of the picture before Rift switches underneath, 0–250 |
 | `slide.startFromOldCapture` | 0 | 1: never wait for a fresh capture. Starts sooner after a pause (about 0.1 s on the test machine), but content may jump as the new image arrives |

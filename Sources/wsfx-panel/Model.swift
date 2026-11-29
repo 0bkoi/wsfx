@@ -8,6 +8,7 @@ final class Model: ObservableObject {
     @Published var numbers: [String: Double] = [:]
     @Published var toggles: [String: Bool] = [:]
     @Published var curve = SlideCurve.fallback
+    @Published var style = SwitchStyle.slide
     @Published var wallpaper: String?
     @Published var switches: [SwitchTimeline] = []
     @Published var error: String?
@@ -26,6 +27,7 @@ final class Model: ObservableObject {
         var out: [String: Any] = [SlideCurve.key: curve.map { NSDecimalNumber(string: String(format: "%.2f", $0)) }]
         for item in NumberSetting.all { out[item.key] = Int(numbers[item.key] ?? item.fallback) }
         for item in ToggleSetting.all { out[item.key] = toggles[item.key] ?? item.fallback ? 1 : 0 }
+        out[SwitchStyle.key] = style.rawValue
         if let wallpaper { out["wallpaperImage"] = wallpaper }
         return out
     }
@@ -36,6 +38,7 @@ final class Model: ObservableObject {
         toggles = Dictionary(uniqueKeysWithValues: ToggleSetting.all.map { ($0.key, settings[$0]) })
         curve = settings.curve(SlideCurve.key, fallback: SlideCurve.fallback)
         wallpaper = settings.wallpaperPath
+        style = settings.switchStyle
     }
 
     func save() { write(changes) }

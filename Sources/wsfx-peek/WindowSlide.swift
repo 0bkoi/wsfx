@@ -24,7 +24,9 @@ final class WindowSlide {
     private let iconLayer = CALayer()
     private var icons: (area: CGRect, image: CGImage?)?
     private let wallpaper: Wallpaper
-    private let effect: SwitchEffect
+    private var effect: SwitchEffect
+    private var style = SwitchStyle.slide
+    private let grid: Grid
     private var refreshingIcons = false
     private var windowLayers: [UInt32: CALayer] = [:]
     /// The window moving along.
@@ -64,6 +66,7 @@ final class WindowSlide {
         self.wallpaper = wallpaper
         self.shots = shots
         effect = SlideEffect(grid: grid)
+        self.grid = grid
         panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.normal.rawValue + 2)
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
@@ -89,6 +92,16 @@ final class WindowSlide {
             guard let self, self.visible else { return }
             self.layOut()
         }
+    }
+
+    /// Takes up the effect from the settings, between switches.
+    private func choose(_ wanted: SwitchStyle) {
+        guard wanted != style else { return }
+        let new: SwitchEffect = wanted == .slide ? SlideEffect(grid: grid) : StackedEffect(grid: grid, style: wanted)
+        new.root.actions = ["position": NSNull(), "bounds": NSNull(), "contents": NSNull(), "sublayers": NSNull()]
+        panel.contentView?.layer?.replaceSublayer(effect.root, with: new.root)
+        effect = new
+        style = wanted
     }
 
     /// The whole screen up to `top`, where the bar or menu bar starts: in screen
@@ -303,6 +316,7 @@ final class WindowSlide {
         // Mid-move the stage stays as it is; only the effect's destination changes.
         if !continuing {
             (viewport, crop) = covered
+            choose(settings.switchStyle)
             effect.setUp(pageSize: viewport.size, settings: settings)
             panel.setFrame(viewport, display: true)
             CATransaction.begin()

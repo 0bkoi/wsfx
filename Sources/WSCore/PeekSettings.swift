@@ -14,7 +14,7 @@ public struct PeekSettings {
     /// the left, which are also how files written before the groups spell them.
     private static let places: [String: (group: String, name: String)] = [
         "gridColumns": ("grid", "columns"), "gridRows": ("grid", "rows"),
-        "slideEnabled": ("slide", "enabled"), "windowSlideMs": ("slide", "durationMs"), "slideCurve": ("slide", "curve"),
+        "slideEnabled": ("slide", "enabled"), "slideEffect": ("slide", "effect"), "windowSlideMs": ("slide", "durationMs"), "slideCurve": ("slide", "curve"),
         "slideGapPoints": ("slide", "gapPoints"),
         "switchLeadMs": ("slide", "switchLeadMs"), "startFromOldCapture": ("slide", "startFromOldCapture"),
         "transitionMs": ("slide", "transitionMs"), "transitionDistance": ("slide", "transitionDistance"),
@@ -103,6 +103,9 @@ public struct PeekSettings {
         guard self[.slide], let ms = self["transitionMs"], (40...500).contains(ms) else { return false }
         return (self["windowSlideMs"] ?? 0) > 0
     }
+
+    /// How a switch is drawn; the grid slide unless set.
+    public var switchStyle: SwitchStyle { (values[SwitchStyle.key] as? String).flatMap(SwitchStyle.init) ?? .slide }
 
     /// The value kept within the setting's range, or its default.
     public subscript(item: NumberSetting) -> Double {

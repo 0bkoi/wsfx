@@ -85,11 +85,16 @@ struct Controls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             section("Slide", enabled: .slide) {
+                Picker("Effect", selection: Binding(get: { model.style }, set: { model.style = $0; model.save() })) {
+                    ForEach(SwitchStyle.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
                 slider(.slideMs)
-                slider(.slideGap)
+                slider(.slideGap).disabled(model.style != .slide)
                 slider(.switchLead)
                 Toggle(ToggleSetting.startFromOldCapture.title, isOn: isOn(.startFromOldCapture))
-                curve
+                curve.disabled(model.style != .slide).opacity(model.style == .slide ? 1 : 0.4)
             }
             section("Overview map", enabled: .peek) {
                 Text("The grid shown briefly on each switch.").font(.caption).foregroundStyle(.secondary)
