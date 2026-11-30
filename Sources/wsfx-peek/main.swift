@@ -18,6 +18,11 @@ if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--set-wallpape
     }
     exit(0)
 }
+// Two residents would both act on every key press.
+guard SwitchRequest.claimResident() else {
+    FileHandle.standardError.write(Data("wsfx-peek is already running\n".utf8))
+    exit(1)
+}
 var opts: [String: String] = [:]
 var it = CommandLine.arguments.dropFirst().makeIterator()
 while let a = it.next() { if a.hasPrefix("--") { opts[String(a.dropFirst(2))] = it.next() } }

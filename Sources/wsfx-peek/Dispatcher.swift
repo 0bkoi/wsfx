@@ -51,7 +51,6 @@ final class Dispatcher {
         self.backend = backend
         self.transition = transition
         self.bump = bump
-        SwitchRequest.claimResident()
         _ = DistributedNotificationCenter.default().addObserver(
             forName: .init(SwitchRequest.press), object: nil, queue: .main) { [weak self] note in
             guard let self, let token = note.object as? String, let info = note.userInfo,
