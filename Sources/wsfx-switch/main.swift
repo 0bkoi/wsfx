@@ -37,4 +37,4 @@ let carried = move ? active.focusedWindow : nil
 if move && carried == nil { exit(0) }
 FlightLog.write("wsfx-peek not answering, switching to \(target) without animation")
 FlightLog.flush()
-exit(backend.switchProcess(to: target, carrying: carried).map { $0.waitUntilExit(); return $0.terminationStatus } ?? 1)
+exit(backend.switchWorkspace(to: target, carrying: carried) ? 0 : 1)

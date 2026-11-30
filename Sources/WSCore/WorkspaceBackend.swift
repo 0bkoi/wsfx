@@ -8,6 +8,9 @@ public protocol WorkspaceBackend {
     /// Index of the active workspace in the grid, 0-based.
     func activeIndex() -> Int?
     func workspaces() -> [Workspace]
+    /// Switches to `index`, taking `window` along if given. Blocks until the window
+    /// manager answers or gives up, so call it off the main queue.
+    func switchWorkspace(to index: Int, carrying window: UInt32?) -> Bool
 }
 
 public struct Workspace {

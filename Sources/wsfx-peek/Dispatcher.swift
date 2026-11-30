@@ -25,7 +25,7 @@ final class Dispatcher {
     }
 
     private let grid: Grid
-    private let backend: RiftBackend
+    private let backend: WorkspaceBackend
     private let transition: DesktopTransition
     private let bump: (Direction) -> Void
     private var phase = Phase.idle
@@ -46,7 +46,7 @@ final class Dispatcher {
     /// A switch is under way, so Rift's change events are our own and may be intermediate.
     var busy: Bool { if case .idle = phase { return false } else { return true } }
 
-    init(grid: Grid, backend: RiftBackend, transition: DesktopTransition, bump: @escaping (Direction) -> Void) {
+    init(grid: Grid, backend: WorkspaceBackend, transition: DesktopTransition, bump: @escaping (Direction) -> Void) {
         self.grid = grid
         self.backend = backend
         self.transition = transition
@@ -189,11 +189,11 @@ final class Dispatcher {
                 self.finish(success: success)
             }
         }
-        guard let process = backend.switchProcess(to: target, carrying: carried, completion: { success in
+        let window = carried
+        DispatchQueue.global(qos: .userInteractive).async { [backend] in
+            let success = backend.switchWorkspace(to: target, carrying: window)
             DispatchQueue.main.async { done(success) }
-        }) else { done(false); return }
-        // A hung rift-cli must not leave every later press waiting behind it.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { if process.isRunning { process.terminate() } }
+        }
     }
 
     private func finish(success: Bool) {

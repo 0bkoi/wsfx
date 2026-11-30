@@ -8,23 +8,20 @@ public final class RiftBackend: WorkspaceBackend {
     public let notification: String
     /// Launched from Finder or Rift, the programs have no useful PATH, so look where
     /// Homebrew (Apple Silicon, Intel) and cargo put it.
-    private let cli: String = {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let places = ["/opt/homebrew/bin/rift-cli", "/usr/local/bin/rift-cli", home + "/.cargo/bin/rift-cli"]
-        return places.first { FileManager.default.isExecutableFile(atPath: $0) } ?? places[0]
-    }()
+    private let command: BackendCommand
     private var handler: (() -> Void)?
 
-    public init(notification: String = RiftBackend.changed) { self.notification = notification }
+    public init(notification: String = RiftBackend.changed, executable: String? = nil) {
+        self.notification = notification
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let places = ["/opt/homebrew/bin/rift-cli", "/usr/local/bin/rift-cli", home + "/.cargo/bin/rift-cli"]
+        command = BackendCommand(executable: executable
+            ?? places.first { FileManager.default.isExecutableFile(atPath: $0) } ?? places[0])
+    }
 
     /// Subscribes once; unsub-cli is per event (it would also drop SketchyBar's), so never undone.
     public func subscribe(onChange: @escaping () -> Void) {
         handler = onChange
-        let list = run(["subscribe", "list-cli"]) ?? ""
-        if !list.contains(notification) {
-            _ = run(["subscribe", "cli", "--event", "workspace_changed", "--command", "/bin/sh",
-                     "--args", "-c", "--args", "notifyutil -p \(notification)"])
-        }
         CFNotificationCenterAddObserver(
             CFNotificationCenterGetDarwinNotifyCenter(),
             Unmanaged.passUnretained(self).toOpaque(),
@@ -34,11 +31,19 @@ public final class RiftBackend: WorkspaceBackend {
                 DispatchQueue.main.async { me.handler?() }
             },
             notification as CFString, nil, .deliverImmediately)
+        DispatchQueue.global(qos: .utility).async { [command, notification] in
+            guard let list = command.run(["subscribe", "list-cli"]),
+                  !String(decoding: list, as: UTF8.self).contains(notification) else { return }
+            // Through sh: Rift appends the event's JSON as one more argument, which
+            // notifyutil rejects and a `sh -c` script ignores.
+            _ = command.run(["subscribe", "cli", "--event", "workspace_changed", "--command", "/bin/sh",
+                             "--args", "-c", "--args", "notifyutil -p \(notification)"])
+        }
     }
 
     /// All workspaces as Rift reports them (index, active flag, window frames).
     public func workspaces() -> [Workspace] {
-        guard let out = run(["query", "workspaces"]), let data = out.data(using: .utf8),
+        guard let data = command.run(["query", "workspaces"]),
               let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return [] }
         return list.compactMap { w in
             guard let index = w["index"] as? Int else { return nil }
@@ -47,7 +52,7 @@ public final class RiftBackend: WorkspaceBackend {
                       let s = f["size"] as? [String: Double] else { return nil }
                 let rect = CGRect(x: o["x"] ?? 0, y: o["y"] ?? 0, width: s["width"] ?? 0, height: s["height"] ?? 0)
                 return WindowInfo(frame: rect, bundleID: win["bundle_id"] as? String,
-                                  windowID: UInt32(win["window_server_id"] as? Int ?? 0),
+                                  windowID: UInt32(exactly: win["window_server_id"] as? Int ?? 0) ?? 0,
                                   isFocused: (win["is_focused"] as? Bool) == true)
             }
             return Workspace(index: index, isActive: (w["is_active"] as? Bool) == true, windows: frames)
@@ -56,38 +61,15 @@ public final class RiftBackend: WorkspaceBackend {
 
     /// Index of the active virtual workspace (0-based), if Rift answers.
     public func activeIndex() -> Int? {
-        guard let out = run(["query", "workspaces"]),
-              let data = out.data(using: .utf8),
+        guard let data = command.run(["query", "workspaces"]),
               let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
         else { return nil }
         return list.first { ($0["is_active"] as? Bool) == true }?["index"] as? Int
     }
 
-    /// Starts switching to `index`, taking `window` along if given; `completion` is called
-    /// off the main queue.
-    @discardableResult
-    public func switchProcess(to index: Int, carrying window: UInt32? = nil,
-                              completion: ((Bool) -> Void)? = nil) -> Process? {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: cli)
-        p.arguments = window.map { ["execute", "workspace", "move-window", "--follow", String(index), String($0)] }
+    public func switchWorkspace(to index: Int, carrying window: UInt32?) -> Bool {
+        let arguments = window.map { ["execute", "workspace", "move-window", "--follow", String(index), String($0)] }
             ?? ["execute", "workspace", "switch", String(index)]
-        p.standardOutput = FileHandle.nullDevice
-        if let completion { p.terminationHandler = { completion($0.terminationStatus == 0) } }
-        do { try p.run() } catch { return nil }
-        return p
-    }
-
-    private func run(_ args: [String]) -> String? {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: cli)
-        p.arguments = args
-        let pipe = Pipe()
-        p.standardOutput = pipe
-        p.standardError = FileHandle.nullDevice
-        do { try p.run() } catch { return nil }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        return String(data: data, encoding: .utf8)
+        return command.run(arguments) != nil
     }
 }
