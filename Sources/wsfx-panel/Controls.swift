@@ -20,17 +20,17 @@ struct Controls: View {
         let value = Binding(get: { model.numbers[item.key] ?? item.fallback }, set: { model.numbers[item.key] = $0 })
         return VStack(alignment: .leading, spacing: 2) {
             HStack { Text(item.title); Spacer(); Text("\(Int(value.wrappedValue)) \(item.unit)").monospacedDigit() }
-            Slider(value: value, in: item.range) { editing in if !editing { model.save() } }
+            Slider(value: value, in: item.range) { editing in if !editing { model.save(item.key, Int(value.wrappedValue)) } }
         }
     }
 
     private func isOn(_ item: ToggleSetting) -> Binding<Bool> {
-        Binding(get: { model.toggles[item.key] ?? item.fallback }, set: { model.toggles[item.key] = $0; model.save() })
+        Binding(get: { model.toggles[item.key] ?? item.fallback }, set: { model.toggles[item.key] = $0; model.save(item.key, $0 ? 1 : 0) })
     }
 
     private func choice(_ item: ChoiceSetting) -> some View {
         let value = Binding(get: { model.choices[item.key] ?? item.fallback },
-                            set: { model.choices[item.key] = $0; model.save() })
+                            set: { model.choices[item.key] = $0; model.save(item.key, $0) })
         return Picker(item.title, selection: value) {
             ForEach(item.options, id: \.value) { Text($0.title).tag($0.value) }
         }
@@ -73,7 +73,7 @@ struct Controls: View {
             }.joined(separator: " ")).font(.caption).monospacedDigit()
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())]) {
                 ForEach(presets, id: \.0) { preset in
-                    Button(preset.0) { model.curve = preset.1; model.save() }
+                    Button(preset.0) { model.curve = preset.1; model.saveCurve() }
                 }
             }
         }
@@ -87,13 +87,13 @@ struct Controls: View {
         NSApp.activate(ignoringOtherApps: true)
         guard dialog.runModal() == .OK, let url = dialog.url else { return }
         model.wallpaper = url.path
-        model.save()
+        model.save("wallpaperImage", url.path)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             section("Slide", enabled: .slide) {
-                Picker("Effect", selection: Binding(get: { model.style }, set: { model.style = $0; model.save() })) {
+                Picker("Effect", selection: Binding(get: { model.style }, set: { model.style = $0; model.save(SwitchStyle.key, $0.rawValue) })) {
                     ForEach(SwitchStyle.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 slider(model.style.duration)
@@ -132,7 +132,7 @@ struct Controls: View {
             section("Diagnostics") {
                 Toggle(ToggleSetting.recordWindowMoves.title, isOn: isOn(.recordWindowMoves))
             }
-            Button("Undo changes since opening") { model.restore() }
+            Button("Undo changes since opening") { model.undo() }
             if let error = model.error { Text(error).foregroundStyle(.red).font(.caption) }
         }
         .frame(width: 260)

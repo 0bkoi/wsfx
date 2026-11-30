@@ -18,26 +18,13 @@ final class Model: ObservableObject {
     @Published var wallpaper: String?
     @Published var switches: [SwitchTimeline] = []
     @Published var error: String?
-    private var original: [String: Any] = [:]
+    private var edits = PanelEdits()
     private var logStamp: Date?
 
     init() {
         load()
-        original = changes
         refresh()
         Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.refresh() }
-    }
-
-    private var changes: [String: Any] {
-        // Two decimals, written as decimals so the file reads 0.1 rather than 0.1000000000000000055.
-        var out: [String: Any] = [:]
-        for (key, curve) in curves { out[key] = curve.map { NSDecimalNumber(string: String(format: "%.2f", $0)) } }
-        for item in ChoiceSetting.all { out[item.key] = choices[item.key] ?? item.fallback }
-        for item in NumberSetting.all { out[item.key] = Int(numbers[item.key] ?? item.fallback) }
-        for item in ToggleSetting.all { out[item.key] = toggles[item.key] ?? item.fallback ? 1 : 0 }
-        out[SwitchStyle.key] = style.rawValue
-        if let wallpaper { out["wallpaperImage"] = wallpaper }
-        return out
     }
 
     func load() {
@@ -52,16 +39,23 @@ final class Model: ObservableObject {
         style = settings.switchStyle
     }
 
-    func save() { write(changes) }
+    func save(_ key: String, _ value: Any) {
+        write { try edits.save(key, value: value) }
+    }
 
-    func restore() {
-        write(original)
+    func saveCurve() {
+        // Two decimals, written as decimals so the file reads 0.1 rather than 0.1000000000000000055.
+        save(style.curveKey, curve.map { NSDecimalNumber(string: String(format: "%.2f", $0)) })
+    }
+
+    func undo() {
+        write { try edits.undo() }
         load()
     }
 
-    private func write(_ values: [String: Any]) {
+    private func write(_ change: () throws -> Bool) {
         do {
-            error = try PeekSettings.save(values) ? nil : "peek.json is not valid JSON; nothing was written"
+            error = try change() ? nil : "peek.json is not valid JSON; nothing was written"
         } catch {
             self.error = error.localizedDescription
         }

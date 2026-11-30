@@ -44,20 +44,27 @@ public struct PeekSettings {
     }
 
     public static func load() -> Self {
-        let file = (try? Data(contentsOf: url)).flatMap { try? JSONSerialization.jsonObject(with: $0) }
-        return Self(values: defaults.merging(flattened(file as? [String: Any] ?? [:])) { $1 })
+        Self(values: defaults.merging(stored(at: url)) { $1 })
     }
 
-    /// Writes `changes`, given by flat key, and tells wsfx-peek. False if the file holds
-    /// something else than a JSON object and was left alone.
+    /// Writes `changes`, given by flat key, drops the keys in `removing`, and tells
+    /// wsfx-peek. False if the file holds something else than a JSON object and was left alone.
     @discardableResult
-    public static func save(_ changes: [String: Any]) throws -> Bool {
-        guard let data = updated(try? Data(contentsOf: url), changes: changes) else { return false }
+    public static func save(_ changes: [String: Any], removing: Set<String> = [], to url: URL = Self.url) throws -> Bool {
+        guard let data = updated(try? Data(contentsOf: url), changes: changes, removing: removing) else { return false }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url, options: .atomic)
-        DistributedNotificationCenter.default().postNotificationName(
-            .init(changed), object: nil, userInfo: nil, deliverImmediately: true)
+        if url == Self.url {
+            DistributedNotificationCenter.default().postNotificationName(
+                .init(changed), object: nil, userInfo: nil, deliverImmediately: true)
+        }
         return true
+    }
+
+    /// What the file itself holds, by flat key, without defaults.
+    static func stored(at url: URL) -> [String: Any] {
+        let file = (try? Data(contentsOf: url)).flatMap { try? JSONSerialization.jsonObject(with: $0) }
+        return flattened(file as? [String: Any] ?? [:])
     }
 
     /// The wallpaper to show. Earlier versions kept its path in a file of its own.
@@ -80,11 +87,17 @@ public struct PeekSettings {
     /// The file's JSON with `changes` applied, every setting in its group and unknown keys
     /// kept. Nil if the current contents are not a JSON object, so a half-edited file is not
     /// overwritten.
-    public static func updated(_ data: Data?, changes: [String: Any]) -> Data? {
+    public static func updated(_ data: Data?, changes: [String: Any], removing: Set<String> = []) -> Data? {
         var file: [String: Any] = [:]
         if let data {
             guard let old = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
             file = old
+        }
+        for key in removing {
+            file[key] = nil
+            guard let place = places[key], var group = file[place.group] as? [String: Any] else { continue }
+            group[place.name] = nil
+            file[place.group] = group.isEmpty ? nil : group
         }
         let values = flattened(file).merging(changes) { _, new in new }
         for (key, place) in places {

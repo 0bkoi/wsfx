@@ -32,7 +32,7 @@ struct CurveEditor: View {
                                 model.curve[handle * 2] = min(1, max(0, drag.location.x / size.width))
                                 model.curve[handle * 2 + 1] = min(high, max(low, high - drag.location.y / size.height * (high - low)))
                             }
-                            .onEnded { _ in model.save() })
+                            .onEnded { _ in model.saveCurve() })
                 }
             }.coordinateSpace(name: "curve")
         }
