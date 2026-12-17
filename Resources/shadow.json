@@ -1,0 +1,17 @@
+{
+  "active" : {
+    "bottom" : 134,
+    "corner" : 182,
+    "left" : 112,
+    "right" : 96,
+    "top" : 76
+  },
+  "inactive" : {
+    "bottom" : 72,
+    "corner" : 120,
+    "left" : 68,
+    "right" : 55,
+    "top" : 52
+  },
+  "scale" : 2
+}

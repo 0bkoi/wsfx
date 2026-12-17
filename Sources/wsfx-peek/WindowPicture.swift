@@ -9,6 +9,12 @@ import QuartzCore
 final class WindowPicture {
     let layer = CALayer()
     private let clip = CALayer()
+    /// WindowServer's shadow, which the capture has not got.
+    private let shade = WindowPicture.sheet()
+    /// Has the focused window's shadow, which is larger.
+    var focused = false {
+        didSet { if focused != oldValue { arrange(layer.bounds.size) } }
+    }
     private var image = WindowPicture.sheet()
     /// The size the solid captures reach; `captured` runs ahead of it while one fades in.
     private var covered = CGSize.zero
@@ -32,11 +38,10 @@ final class WindowPicture {
 
     init() {
         for l in [layer, clip] { l.actions = Self.still }
-        layer.shadowRadius = 14
-        layer.shadowOffset = CGSize(width: 0, height: -8)
         clip.masksToBounds = true
         clip.cornerRadius = 10
         for l in [right, below, image] { clip.addSublayer(l) }
+        layer.addSublayer(shade)
         layer.addSublayer(clip)
     }
 
@@ -58,7 +63,7 @@ final class WindowPicture {
     }
 
     func glide(to frame: CGRect, duration: Double, timing: CAMediaTimingFunction) {
-        let parts = [layer, clip, image, right, below]
+        let parts = [layer, clip, image, right, below, shade]
         let old = parts.map { l -> (CGPoint, CGRect) in
             let shown = l.presentation() ?? l
             return (shown.position, shown.bounds)
@@ -126,15 +131,15 @@ final class WindowPicture {
         right.frame = CGRect(x: covered.width, y: -size.height, width: max(0, size.width - covered.width), height: size.height)
         below.frame = CGRect(x: 0, y: -size.height, width: min(size.width, covered.width),
                              height: max(0, size.height - covered.height))
+        if let shadow = WindowShadow.of(focused: focused) {
+            shadow.apply(to: shade, around: CGRect(origin: .zero, size: size))
+        }
     }
 
     private func paint(_ color: CGColor) {
         alpha = color.alpha
         right.backgroundColor = color
         below.backgroundColor = color
-        // Stands in for the window server's shadow, which a cropped capture has not got.
-        // A layer shadow would show through a translucent window and darken it.
-        layer.shadowOpacity = color.alpha > 0.98 ? 0.35 : 0
     }
 
     /// The color just above the bottom edge, in the middle: a window's plain background

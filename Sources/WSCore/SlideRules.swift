@@ -31,9 +31,3 @@ public func shouldDropSlide(confirmed: Bool, active: Int, target: Int) -> Bool {
 public func acceptsCapture(newScale: Double, oldScale: Double?, keepSharp: Bool) -> Bool {
     !keepSharp || newScale >= (oldScale ?? 0)
 }
-
-/// Whether a capture shows the same window body with less shadow around it, judged by the
-/// margin left of the body. A resized window is a different picture and not compared.
-public func shrinksShadow(from oldMargin: CGFloat, _ oldSize: CGSize, to newMargin: CGFloat, _ newSize: CGSize) -> Bool {
-    oldSize == newSize && newMargin < oldMargin - 1
-}

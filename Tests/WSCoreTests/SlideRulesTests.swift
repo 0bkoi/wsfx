@@ -59,23 +59,3 @@ import Testing
     let captured: [UInt32: CGSize] = [1: half, 2: full, 3: half, 5: half]
     #expect(staleOffScreen(now, captured: captured, stubborn: [5: full]).map(\.windowID) == [1, 4])
 }
-
-@Test func onlyALesserShadowOfTheSameBodyIsHeldBack() {
-    let size = CGSize(width: 800, height: 600)
-    #expect(shrinksShadow(from: 56, size, to: 34, size))
-    #expect(!shrinksShadow(from: 34, size, to: 56, size))
-    #expect(!shrinksShadow(from: 56, size, to: 56, size))
-    #expect(!shrinksShadow(from: 56, size, to: 34, CGSize(width: 400, height: 600)))
-}
-
-@Test func onlyASolidImageCountsAsOpaque() {
-    func image(alpha: CGFloat) -> CGImage {
-        let context = CGContext(data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 0,
-                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-        context.setFillColor(CGColor(srgbRed: 0.2, green: 0.2, blue: 0.2, alpha: alpha))
-        context.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
-        return context.makeImage()!
-    }
-    #expect(isOpaque(image(alpha: 1)))
-    #expect(!isOpaque(image(alpha: 0.8)))
-}

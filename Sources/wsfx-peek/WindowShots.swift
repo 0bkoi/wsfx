@@ -1,22 +1,16 @@
 import AppKit
 import WSCore
 
-/// One window's last captured image, shadow included, as WindowServer composites it.
+/// One window's last captured image: the body alone, without the shadow WindowServer
+/// draws around it (`WindowShadow` stands in for that).
 struct WindowShot {
-    let image: CGImage
-    /// The window body without its shadow; shares the pixels of `image`.
     let content: CGImage
-    /// Shadow margins around the window body, in points.
-    let left: CGFloat, top: CGFloat, right: CGFloat, bottom: CGFloat
     /// Pixels per point: 1, or the backing scale for sharp captures.
     let scale: CGFloat
     /// Request time lets the cache reject captures that complete out of order.
     let capturedAt: TimeInterval
     /// What JankyBorders draws around the window, and how far it reaches beyond the body.
     var border: (image: CGImage, outset: CGFloat)?
-    /// `image` is an earlier capture, kept for the shadow around the body: draw `content`
-    /// over it.
-    var borrowed = false
     /// The window body in points. Rift reports the tile it assigned, which a window
     /// that keeps its own size or aspect ratio does not fill.
     var size: CGSize { CGSize(width: CGFloat(content.width) / scale, height: CGFloat(content.height) / scale) }
@@ -24,14 +18,16 @@ struct WindowShot {
 
 /// Window captures shared by the Peek overview and the workspace slide.
 ///
-/// The capture filter follows each window, including windows Rift parks off screen
-/// whose last buffer is still available. Peek only shows the
-/// body; the slide draws the full image so shadows match the real windows.
+/// Captures follow each window, including windows Rift parks off screen whose last
+/// buffer is still available.
 final class WindowShots {
     /// Main thread only.
     private(set) var shots: [UInt32: WindowShot] = [:]
     /// The latest Rift answer, used to lay out workspaces that are not on screen.
     private(set) var workspaces: [Workspace] = []
+    /// The window that had the focus when each workspace was last active: it gets it back,
+    /// and with it the larger shadow.
+    private(set) var focused: [Int: UInt32] = [:]
     /// Called on the main thread with the IDs whose images changed.
     var onUpdate: [([UInt32]) -> Void] = []
 
@@ -49,8 +45,9 @@ final class WindowShots {
     }
 
     /// Larger is nearer the front. Windows Rift has parked are still listed, in order.
+    /// Main thread only.
     static func stackingRanks() -> [UInt32: CGFloat] {
-        let frontToBack = WindowServer.onScreenWindows()
+        let frontToBack = MainActor.assumeIsolated { WindowServer.onScreenWindows() }
         return Dictionary(frontToBack.enumerated().map { ($1, CGFloat(frontToBack.count - $0)) }) { a, _ in a }
     }
 
@@ -58,7 +55,12 @@ final class WindowShots {
         workspaces = list
         let alive = Set(list.flatMap { $0.windows.map(\.windowID) })
         shots = shots.filter { alive.contains($0.key) }
+        for ws in list where ws.isActive { focused[ws.index] = ws.focusedWindow }
+        focused = focused.filter { alive.contains($0.value) }
     }
+
+    /// Whether `id` shows the shadow of a focused window on workspace `index`.
+    func isFocused(_ id: UInt32, on index: Int) -> Bool { focused[index] == id }
 
     func store(_ new: [UInt32: WindowShot]) {
         let kept = new.filter { id, shot in
@@ -66,18 +68,8 @@ final class WindowShots {
             acceptsCapture(newScale: shot.scale, oldScale: shots[id].map { Double($0.scale) }, keepSharp: sharp.contains(id))
         }
         guard !kept.isEmpty else { return }
-        shots.merge(kept, uniquingKeysWith: keepingSurroundings)
+        shots.merge(kept) { _, new in new }
         for f in onUpdate { f(Array(kept.keys)) }
-    }
-
-    /// A window that is parked or has lost the focus is captured with less shadow, or none,
-    /// and a plainer border. Take its new contents but keep what surrounded it before. Only
-    /// for an opaque window: the earlier contents are still under there.
-    private func keepingSurroundings(_ old: WindowShot, _ new: WindowShot) -> WindowShot {
-        guard shrinksShadow(from: old.left, old.size, to: new.left, new.size), isOpaque(new.content) else { return new }
-        return WindowShot(image: old.image, content: new.content, left: old.left, top: old.top,
-                          right: old.right, bottom: old.bottom, scale: new.scale, capturedAt: new.capturedAt,
-                          border: old.border, borrowed: true)
     }
 
     static func capture(_ ids: [UInt32], scale: CGFloat = 1) async -> [UInt32: WindowShot] {

@@ -1,13 +1,14 @@
 import CoreGraphics
 import Foundation
 
-/// Window bounds and stacking order straight from WindowServer.
+/// Window bounds, stacking order and pictures straight from WindowServer.
 ///
-/// The public `CGWindowList` calls first wait for this process's pending screen update,
-/// holding a lock the main thread needs to finish it: both sides stall until a timeout,
-/// about 430 ms. These SkyLight calls (private, also used by JankyBorders) do not wait.
+/// Window lists, `CGWindowList` and `onScreenWindows` alike, first wait for this process's
+/// pending screen update, whichever connection asks, holding a lock the main thread needs
+/// to finish it: off the main thread both sides stall until a timeout, about 430 ms. Ask
+/// for them on the main thread. Bounds, owners and pictures do not wait; they go through
+/// a connection of their own (private SkyLight calls, also used by JankyBorders and yabai).
 enum WindowServer {
-    private typealias Connection = @convention(c) () -> Int32
     private typealias Bounds = @convention(c) (Int32, UInt32, UnsafeMutablePointer<CGRect>) -> Int32
     private typealias OnScreen = @convention(c) (Int32, Int32, Int32, UnsafeMutablePointer<UInt32>,
                                                  UnsafeMutablePointer<Int32>) -> Int32
@@ -16,9 +17,21 @@ enum WindowServer {
     private static func symbol<T>(_ name: String, _ type: T.Type) -> T? {
         library.flatMap { dlsym($0, name) }.map { unsafeBitCast($0, to: type) }
     }
-    private static let connection = symbol("SLSMainConnectionID", Connection.self)?()
+    private typealias Capture = @convention(c) (Int32, UnsafeMutablePointer<UInt32>, UInt32, UInt32) -> Unmanaged<CFArray>?
+    private typealias Owner = @convention(c) (Int32, UInt32, UnsafeMutablePointer<Int32>) -> Int32
+    private typealias ConnectionPID = @convention(c) (Int32, UnsafeMutablePointer<pid_t>) -> Int32
+    private typealias NewConnection = @convention(c) (Int32, UnsafeMutablePointer<Int32>) -> Int32
+
     private static let getBounds = symbol("SLSGetWindowBounds", Bounds.self)
     private static let getOnScreen = symbol("SLSGetOnScreenWindowList", OnScreen.self)
+    private static let captureWindows = symbol("SLSHWCaptureWindowList", Capture.self)
+    private static let getOwner = symbol("SLSGetWindowOwner", Owner.self)
+    private static let getConnectionPID = symbol("SLSConnectionGetPID", ConnectionPID.self)
+    private static let connection: Int32? = {
+        var id: Int32 = 0
+        guard let make = symbol("SLSNewConnection", NewConnection.self), make(0, &id) == 0 else { return nil }
+        return id
+    }()
 
     /// Top-left based global coordinates; nil if the window is gone.
     static func bounds(_ id: UInt32) -> CGRect? {
@@ -27,8 +40,8 @@ enum WindowServer {
         return getBounds(connection, id, &rect) == 0 ? rect : nil
     }
 
-    /// Front to back. Windows Rift has parked are still listed, in order.
-    static func onScreenWindows() -> [UInt32] {
+    /// Front to back. Windows Rift has parked are still listed, in order. Main thread only.
+    @MainActor static func onScreenWindows() -> [UInt32] {
         if let connection, let getOnScreen {
             var list = [UInt32](repeating: 0, count: 1024)
             var count: Int32 = 0
@@ -44,5 +57,29 @@ enum WindowServer {
               let info = (CGWindowListCreateDescriptionFromArray(list) as? [[String: Any]])?.first,
               let dict = info[kCGWindowBounds as String] as? [String: Any] else { return nil }
         return CGRect(dictionaryRepresentation: dict as CFDictionary)
+    }
+
+    /// The window alone, without its shadow, also when Rift has parked it off screen;
+    /// in the display's colour space, at its backing scale if `sharp`, else one pixel per point.
+    ///
+    /// Not through ScreenCaptureKit, which has the permission daemon checked about four
+    /// times per picture: switching fast, that brought the daemon down, and with it every
+    /// capture on the system for ten seconds. This is checked once. Synchronous, 10-30 ms.
+    static func capture(_ id: UInt32, sharp: Bool) -> CGImage? {
+        guard let connection, let captureWindows else { return nil }
+        var id = id
+        // Ignore the screen's clip (parked windows), and the resolution asked for.
+        let options: UInt32 = (1 << 11) | (sharp ? 1 << 8 : 1 << 9)
+        let images = captureWindows(connection, &id, 1, options)?.takeRetainedValue() as? [CGImage]
+        return images?.first
+    }
+
+    /// The process that owns window `id`.
+    static func owner(_ id: UInt32) -> pid_t? {
+        guard let connection, let getOwner, let getConnectionPID else { return nil }
+        var owner: Int32 = 0
+        var pid: pid_t = 0
+        guard getOwner(connection, id, &owner) == 0, getConnectionPID(owner, &pid) == 0 else { return nil }
+        return pid
     }
 }

@@ -1,5 +1,4 @@
 import AppKit
-import ScreenCaptureKit
 import WSCore
 
 /// The wallpaper, everywhere it moves: the desktop window, and the copy the window slide
@@ -109,18 +108,15 @@ final class Wallpaper {
 
     /// The Dock draws the wallpaper of each display in a window of its own.
     private static func captureSystem(scale: CGFloat) async -> CGImage? {
-        guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
-              let window = content.windows.first(where: {
-                  $0.owningApplication?.bundleIdentifier == "com.apple.dock"
-                      && $0.title?.hasPrefix("Wallpaper-") == true && $0.frame.origin == .zero
-              }) else { return nil }
-        let configuration = SCStreamConfiguration()
-        configuration.width = Int(window.frame.width * scale)
-        configuration.height = Int(window.frame.height * scale)
-        configuration.showsCursor = false
-        let filter = SCContentFilter(desktopIndependentWindow: window)
-        let image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
-        return image.map { displayReady($0) }
+        // A window list off the main thread stalls it (see `WindowServer`).
+        let windows = await MainActor.run { CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? [] }
+        guard let id = windows.first(where: { info in
+            let bounds = (info[kCGWindowBounds as String] as? [String: Any]).flatMap { CGRect(dictionaryRepresentation: $0 as CFDictionary) }
+            return info[kCGWindowOwnerName as String] as? String == "Dock"
+                && (info[kCGWindowName as String] as? String)?.hasPrefix("Wallpaper-") == true && bounds?.origin == .zero
+        })?[kCGWindowNumber as String] as? CGWindowID,
+              let image = WindowServer.capture(id, sharp: scale > 1) else { return nil }
+        return displayReady(image)
     }
 
     /// To where Rift, or a notice of where it is going, says we are.

@@ -27,63 +27,61 @@ enum DesktopCapture {
         }
     }
 
+    /// Finder's desktop icons and the edges of parked windows Rift leaves showing, as
+    /// they would look over the wallpaper in `area`. Each window is captured on its own
+    /// and drawn where it is, parked windows over their shadow, back to front.
     static func iconsAndSlivers(in area: CGRect, displayID: CGDirectDisplayID, scale: CGFloat) async -> CGImage? {
-        let windows = onScreenWindows()
+        // A window list off the main thread stalls it (see `WindowServer`).
+        let windows = await MainActor.run { onScreenWindows() }
         let finderPID = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?.processIdentifier
         let desktopLevel = CGWindowLevelForKey(.desktopIconWindow)
         let center = CGPoint(x: area.midX, y: area.midY)
-        var iconID: CGWindowID?
-        var sliverIDs: Set<CGWindowID> = []
+        var icons: (id: CGWindowID, frame: CGRect)?
+        var slivers: [(id: CGWindowID, frame: CGRect, isBorder: Bool)] = []
         for info in windows {
             guard let id = windowID(info),
                   let bounds = info[kCGWindowBounds as String] as? [String: Any],
                   let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary),
                   let layer = info[kCGWindowLayer as String] as? Int32 else { continue }
-            if iconID == nil, let finderPID, info[kCGWindowOwnerPID as String] as? pid_t == finderPID,
+            if icons == nil, let finderPID, info[kCGWindowOwnerPID as String] as? pid_t == finderPID,
                layer == desktopLevel, frame.contains(center) {
-                iconID = id
+                icons = (id, frame)
             }
             // Shadows of parked windows can reach inward beyond Rift's outer layout gap.
-            let tolerance: CGFloat = info[kCGWindowOwnerName as String] as? String == "borders" ? 16 : 1
+            let isBorder = info[kCGWindowOwnerName as String] as? String == "borders"
+            let tolerance: CGFloat = isBorder ? 16 : 1
             let atRight = abs(frame.minX - area.maxX) <= tolerance && frame.maxX > area.maxX
             let atLeft = abs(frame.maxX - area.minX) <= tolerance && frame.minX < area.minX
-            if layer == 0 && (atRight || atLeft) { sliverIDs.insert(id) }
+            if layer == 0 && (atRight || atLeft) { slivers.append((id, frame, isBorder)) }
         }
-        guard iconID != nil || !sliverIDs.isEmpty else { return nil }
+        guard icons != nil || !slivers.isEmpty else { return nil }
 
-        do {
-            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-            guard let display = display(for: area, id: displayID, in: content) else { return nil }
-            let slivers = content.windows.filter { sliverIDs.contains($0.windowID) }
-            let sliverImage: CGImage?
-            if slivers.isEmpty {
-                sliverImage = nil
-            } else {
-                let filter = SCContentFilter(display: display, including: slivers)
-                sliverImage = await screenshot(filter, in: localRect(area, on: display), scale: scale, resolution: .best)
-            }
-            guard let iconWindow = content.windows.first(where: { $0.windowID == iconID }) else { return sliverImage }
-            // A display inclusion filter can silently omit Finder's desktop-level icon window.
-            let filter = SCContentFilter(desktopIndependentWindow: iconWindow)
-            let iconRect = CGRect(origin: .zero, size: iconWindow.frame.size)
-            guard let icons = await screenshot(filter, in: iconRect, scale: scale, resolution: .best, ignoreWindowShadow: true)
-            else { return sliverImage }
-
-            let output = pixelSize(area.size, scale: scale)
-            let colorSpace = icons.colorSpace ?? CGColorSpaceCreateDeviceRGB()
-            guard let context = CGContext(data: nil, width: Int(output.width), height: Int(output.height),
-                                          bitsPerComponent: 8, bytesPerRow: 0, space: colorSpace,
-                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return sliverImage }
-            let frame = iconWindow.frame
-            let destination = CGRect(x: (frame.minX - area.minX) * scale, y: (area.maxY - frame.maxY) * scale,
-                                     width: frame.width * scale, height: frame.height * scale)
-            context.draw(icons, in: destination)
-            if let sliverImage { context.draw(sliverImage, in: CGRect(origin: .zero, size: output)) }
-            return context.makeImage()
-        } catch {
-            debugLog("desktop icon inventory failed: \(error.localizedDescription)")
-            return nil
+        let output = pixelSize(area.size, scale: scale)
+        let space = CGDisplayCopyColorSpace(displayID)
+        guard output.width > 0, output.height > 0,
+              let context = CGContext(data: nil, width: Int(output.width), height: Int(output.height),
+                                      bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
+                                          | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+        /// Where a window at `frame` (top-left based) lands, in the context's pixels.
+        func place(_ frame: CGRect) -> CGRect {
+            CGRect(x: (frame.minX - area.minX) * scale, y: (area.maxY - frame.maxY) * scale,
+                   width: frame.width * scale, height: frame.height * scale)
         }
+        var drew = false
+        if let icons, let image = WindowServer.capture(icons.id, sharp: scale > 1) {
+            context.draw(image, in: place(icons.frame))
+            drew = true
+        }
+        // The list runs front to back.
+        for sliver in slivers.reversed() {
+            guard let image = WindowServer.capture(sliver.id, sharp: scale > 1) else { continue }
+            let target = place(sliver.frame)
+            if !sliver.isBorder { WindowShadow.unfocused?.draw(in: context, around: target, pixelsPerPoint: scale) }
+            context.draw(image, in: target)
+            drew = true
+        }
+        return drew ? context.makeImage() : nil
     }
 
     private static func onScreenWindows() -> [[String: Any]] {

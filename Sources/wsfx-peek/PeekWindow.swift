@@ -274,10 +274,11 @@ final class PeekWindow {
             try? await Task.sleep(nanoseconds: 100_000_000)
             var taken = 0
             for id in ids {
-                guard let size = WindowShots.windowBounds(id)?.size else { continue }
                 let asked = ProcessInfo.processInfo.systemUptime
-                guard let image = await WindowCapture.body(id, size: size, scale: 1), let self else { continue }
+                guard let image = await WindowCapture.body(id, scale: 1, background: true), let self else { continue }
                 taken += 1
+                // A switch or an earlier batch may have taken a newer picture meanwhile.
+                guard asked > (self.shots[id]?.capturedAt ?? 0), asked > (self.thumbnails[id]?.takenAt ?? 0) else { continue }
                 self.thumbnails[id] = (image, asked)
                 self.windowLayers[id]?.contents = image
                 self.windowLayers[id]?.backgroundColor = nil

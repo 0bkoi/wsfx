@@ -166,6 +166,8 @@ final class WindowSlide {
                 windowLayers.removeValue(forKey: id)?.removeFromSuperlayer()
                 let picture = picture(id, in: effect.page(m.workspace))
                 picture.layer.zPosition = ranks[id] ?? 0
+                // The carried window takes the focus.
+                picture.focused = false
                 if !resizing.contains(id) { picture.show(shot.content, size: shot.size) }
                 picture.place(frame(of: rect))
                 continue
@@ -181,8 +183,8 @@ final class WindowSlide {
             let page = effect.page(m.workspace)
             if layer.superlayer !== page { page.addSublayer(layer) }
             layer.zPosition = ranks[id] ?? 0
-            layer.frame = frame(of: rect, shot: shot)
-            draw(shot, in: layer, bodySize: rect.size)
+            layer.frame = frame(of: rect)
+            draw(shot, in: layer, shadow: WindowShadow.of(focused: shots.isFocused(id, on: m.workspace)))
         }
         for (id, layer) in windowLayers where !seen.contains(id) {
             layer.removeFromSuperlayer()
@@ -194,15 +196,16 @@ final class WindowSlide {
         }
         if let carried, let shot = shots[carried], let rect = live[carried], let root = panel.contentView?.layer {
             let picture = picture(carried, in: root)
+            picture.focused = true
             if !resizing.contains(carried) { picture.show(shot.content, size: shot.size) }
             picture.place(frame(of: rect))
         }
         CATransaction.commit()
     }
 
-    /// The window's capture with its border, if it has one, underneath: JankyBorders
-    /// draws below the window, which hides the inner part of the ring.
-    private func draw(_ shot: WindowShot, in layer: CALayer, bodySize size: CGSize) {
+    /// The window's capture over its shadow, and its border, if it has one, underneath
+    /// both: JankyBorders draws below the window, which hides the inner part of the ring.
+    private func draw(_ shot: WindowShot, in layer: CALayer, shadow: WindowShadow?) {
         if layer.sublayers == nil {
             for _ in 0..<3 {
                 let part = CALayer()
@@ -211,15 +214,14 @@ final class WindowSlide {
             }
         }
         guard let parts = layer.sublayers else { return }
-        let (ring, picture, body) = (parts[0], parts[1], parts[2])
-        picture.contents = shot.image
-        picture.frame = CGRect(origin: .zero, size: layer.bounds.size)
-        body.contents = shot.borrowed ? shot.content : nil
-        body.frame = CGRect(x: shot.left, y: shot.bottom, width: size.width, height: size.height)
+        let (ring, shade, body) = (parts[0], parts[1], parts[2])
+        let frame = CGRect(origin: .zero, size: layer.bounds.size)
+        body.contents = shot.content
+        body.frame = frame
+        if let shadow { shadow.apply(to: shade, around: frame) } else { shade.contents = nil }
         ring.contents = shot.border?.image
         let outset = shot.border?.outset ?? 0
-        ring.frame = CGRect(x: shot.left - outset, y: shot.bottom - outset,
-                            width: size.width + 2 * outset, height: size.height + 2 * outset)
+        ring.frame = frame.insetBy(dx: -outset, dy: -outset)
     }
 
     private func picture(_ id: UInt32, in parent: CALayer) -> WindowPicture {
@@ -238,13 +240,6 @@ final class WindowSlide {
     private func frame(of rect: CGRect) -> CGRect {
         CGRect(x: rect.minX - crop.minX, y: viewport.height - (rect.maxY - crop.minY),
                width: rect.width, height: rect.height)
-    }
-
-    /// The same, shadow margins of its capture included.
-    private func frame(of rect: CGRect, shot: WindowShot) -> CGRect {
-        let body = frame(of: rect)
-        return CGRect(x: body.minX - shot.left, y: body.minY - shot.bottom,
-                      width: body.width + shot.left + shot.right, height: body.height + shot.top + shot.bottom)
     }
 
     // MARK: Following a re-tile
@@ -294,7 +289,7 @@ final class WindowSlide {
         capturing.insert(window)
         let scale = backingScale, started = CACurrentMediaTime()
         Task(priority: .userInitiated) { @MainActor in
-            let image = await WindowCapture.body(window, size: size, scale: scale)
+            let image = await WindowCapture.body(window, scale: scale)
             let took = Int((CACurrentMediaTime() - started) * 1000)
             guard self.token == id else {
                 debugLog("window slide redraw id=\(window) \(took)ms, too late")
@@ -424,8 +419,8 @@ final class WindowSlide {
         }) {
             // On quick revisits the latest cache also covers an empty source.
             // An idle workspace may have changed since its last snapshot.
-            // Present recent snapshots first so ScreenCaptureKit and
-            // WindowServer are not servicing a new capture while we arm the overlay.
+            // Present recent snapshots first so WindowServer is not
+            // servicing a new capture while we arm the overlay.
             let age = outgoing.compactMap { shots[$0]?.capturedAt }.min()
                 .map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0
             run()
@@ -479,8 +474,8 @@ final class WindowSlide {
         }
     }
 
-    /// How long past the animation the handoff waits for a fresh capture. ScreenCaptureKit
-    /// now and then takes over a second, and the real windows are underneath by then.
+    /// How long past the animation the handoff waits for a fresh capture. A capture now
+    /// and then takes far longer, and the real windows are underneath by then.
     private let patience = 0.35
 
     /// No capture came in time: keep asking on a clock, as the refresh loop is stuck in it.
