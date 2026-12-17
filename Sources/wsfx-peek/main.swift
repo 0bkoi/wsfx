@@ -105,6 +105,9 @@ func refresh(all: Bool = false, followUp: Bool = true) {
     let work = DispatchWorkItem {
         let ws = backend.workspaces()
         let tQuery = Date().timeIntervalSince(t0)
+        // Rift always has workspaces, so none means the query failed (timeout, not running):
+        // keep what is cached rather than dropping every picture.
+        guard !ws.isEmpty else { debugLog("gen \(mine) query failed, keeping the cache"); return }
         let ids = ws.filter { all || $0.isActive }.flatMap { $0.windows.map(\.windowID) }
         WindowShots.capture(ids, scale: scale) { new in
             let missed = ids.filter { new[$0] == nil }

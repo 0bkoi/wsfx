@@ -32,12 +32,17 @@ public final class RiftBackend: WorkspaceBackend {
             },
             notification as CFString, nil, .deliverImmediately)
         DispatchQueue.global(qos: .utility).async { [command, notification] in
-            guard let list = command.run(["subscribe", "list-cli"]),
-                  !String(decoding: list, as: UTF8.self).contains(notification) else { return }
-            // Through sh: Rift appends the event's JSON as one more argument, which
-            // notifyutil rejects and a `sh -c` script ignores.
-            _ = command.run(["subscribe", "cli", "--event", "workspace_changed", "--command", "/bin/sh",
-                             "--args", "-c", "--args", "notifyutil -p \(notification)"])
+            // Rift may still be starting: try a few times before giving up.
+            for attempt in 0..<5 {
+                if attempt > 0 { Thread.sleep(forTimeInterval: 2) }
+                guard let list = command.run(["subscribe", "list-cli"]) else { continue }
+                if String(decoding: list, as: UTF8.self).contains(notification) { return }
+                // Through sh: Rift appends the event's JSON as one more argument, which
+                // notifyutil rejects and a `sh -c` script ignores.
+                if command.run(["subscribe", "cli", "--event", "workspace_changed", "--command", "/bin/sh",
+                                "--args", "-c", "--args", "notifyutil -p \(notification)"]) != nil { return }
+            }
+            FlightLog.write("could not subscribe to Rift's workspace_changed")
         }
     }
 
