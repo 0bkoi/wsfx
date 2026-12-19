@@ -54,7 +54,8 @@ final class PeekWindow {
                            width: w + margin * 2, height: h + margin * 2)
         window = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                          backing: .buffered, defer: false, screen: screen)
-        window.level = .statusBar
+        // Above workspace slides but below Rift Overview, even while Peek is pinned.
+        window.level = .modalPanel
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
         window.isOpaque = false
         window.backgroundColor = .clear
