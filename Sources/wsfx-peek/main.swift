@@ -93,7 +93,7 @@ func captureRetiled() {
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: item)
 }
 
-func refresh(all: Bool = false, followUp: Bool = true) {
+func refresh(all: Bool = false, followUp: Bool = true, flash: Bool = true) {
     captureRetiled()
     generation += 1
     let revision = previewRevision
@@ -126,7 +126,7 @@ func refresh(all: Bool = false, followUp: Bool = true) {
                 pendingIndex = nil
                 reconciliation?.cancel()
             }
-            peek.show(ws, updateHighlight: acceptHighlight, flash: !all && acceptHighlight)
+            peek.show(ws, updateHighlight: acceptHighlight, flash: flash && !all && acceptHighlight)
             guard followUp, let current = ws.first(where: { $0.isActive }) else { return }
             // Recapture the arrived workspace once its windows have redrawn.
             followUps.forEach { $0.cancel() }
@@ -201,5 +201,16 @@ let gotoObserver = GotoObserver(count: grid.cols * grid.rows) { index in
     reconciliation = reconcile
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.40, execute: reconcile)
 }
+
+// A manual refresh must not reopen Peek if the user closes it before Rift answers.
+CFNotificationCenterAddObserver(
+    CFNotificationCenterGetDarwinNotifyCenter(), nil,
+    { _, _, _, _, _ in
+        DispatchQueue.main.async {
+            peek.togglePin()
+            if peek.pinned && !dispatcher.busy { refresh(followUp: false, flash: false) }
+        }
+    },
+    "io.github.0bkoi.wsfx.toggle-peek" as CFString, nil, .deliverImmediately)
 
 app.run()

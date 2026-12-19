@@ -9,6 +9,7 @@ usage: wsfx <command>
   start | stop | restart   wallpaper, workspace slide and overview map
   status                   whether it is running, and what it reads
   wallpaper [image]        change the wallpaper, or print the current one
+  toggle-peek              pin or dismiss the workspace overview
   panel                    settings and switch timings
   log                      recent anomalies from the run log
   mark [note]              note in the log that you just saw a glitch
@@ -45,6 +46,7 @@ case $1 in
     mark)
         shift
         printf '%s MARK %s\n' "$(date '+%m-%d %H:%M:%S.000')" "$*" >>"$HOME/Library/Logs/wsfx.log" ;;
+    toggle-peek) exec /usr/bin/notifyutil -p io.github.0bkoi.wsfx.toggle-peek ;;
     panel)
         pgrep -x wsfx-panel >/dev/null && exit 0
         nohup "$root/.build/release/wsfx-panel" >/tmp/wsfx-panel.log 2>&1 & ;;

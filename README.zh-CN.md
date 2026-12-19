@@ -89,6 +89,7 @@ wsfx-peek 没有运行时，`wsfx-switch` 照样切换，只是没有效果。
 | `wsfx start` / `stop` / `restart` | 壁纸、滑动和小地图 |
 | `wsfx status` | 是否在运行，读的是哪些文件 |
 | `wsfx wallpaper [图片]` | 换壁纸；不带图片时显示当前这张 |
+| `wsfx toggle-peek` | 固定或收起工作区概览，原有切换键始终可用。关闭自动预览后仍可手动打开。 |
 | `wsfx panel` | 打开调参面板 |
 | `wsfx log` | 列出运行记录里最近的异常 |
 | `wsfx mark [说明]` | 看到闪烁时在记录里打个记号 |

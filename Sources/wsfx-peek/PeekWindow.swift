@@ -13,6 +13,7 @@ final class PeekWindow {
     private let hold: Double
     private let screen: NSScreen
     private var cells: [CALayer] = []
+    private(set) var pinned = false
     private var fadeOut: DispatchWorkItem?
 
     /// Same aspect as the screen, so thumbnails are not squashed.
@@ -312,8 +313,24 @@ final class PeekWindow {
         flash()
     }
 
+    func togglePin() {
+        pinned.toggle()
+        fadeOut?.cancel()
+        if pinned { flash() } else { dismiss() }
+    }
+
+    private func dismiss() {
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.25
+            window.animator().alphaValue = 0
+        } completionHandler: { [weak self] in
+            guard let self, !self.pinned, self.window.alphaValue == 0 else { return }
+            self.window.orderOut(nil)
+        }
+    }
+
     private func flash() {
-        guard PeekSettings.load()[.peek] else { return }
+        guard pinned || PeekSettings.load()[.peek] else { return }
         applyColors()
         refreshThumbnails()
         if !window.isVisible { rise() }
@@ -321,11 +338,8 @@ final class PeekWindow {
         window.invalidateShadow()
         NSAnimationContext.runAnimationGroup { $0.duration = 0.08; window.animator().alphaValue = 1 }
         fadeOut?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            NSAnimationContext.runAnimationGroup({ $0.duration = 0.25; self.window.animator().alphaValue = 0 },
-                                                 completionHandler: { if self.window.alphaValue == 0 { self.window.orderOut(nil) } })
-        }
+        guard !pinned else { return }
+        let work = DispatchWorkItem { [weak self] in self?.dismiss() }
         fadeOut = work
         DispatchQueue.main.asyncAfter(deadline: .now() + hold, execute: work)
     }

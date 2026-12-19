@@ -89,6 +89,7 @@ If wsfx-peek is not running, `wsfx-switch` still switches, just without effects.
 | `wsfx start` / `stop` / `restart` | wallpaper, slide and overview map |
 | `wsfx status` | whether it is running, and which files it reads |
 | `wsfx wallpaper [image]` | change the wallpaper, or print the current one |
+| `wsfx toggle-peek` | Pin or dismiss the overview. Workspace keys keep working. This also works with automatic previews disabled. |
 | `wsfx panel` | open the settings panel |
 | `wsfx log` | recent anomalies from the run log |
 | `wsfx mark [note]` | note "I just saw it flicker" in the log |
