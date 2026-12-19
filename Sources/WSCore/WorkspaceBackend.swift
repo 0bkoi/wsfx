@@ -34,10 +34,12 @@ public struct WindowInfo {
     public let bundleID: String?
     public let windowID: UInt32
     public let isFocused: Bool
+    public let hostColor: UInt32?
     public let column: Int?
 
     public init(frame: CGRect, bundleID: String?, windowID: UInt32, isFocused: Bool = false,
-                column: Int? = nil) {
+                column: Int? = nil, title: String = "") {
+        self.hostColor = bundleID == "net.kovidgoyal.kitty" ? TerminalHost.color(title) : nil
         self.column = column
         self.frame = frame; self.bundleID = bundleID; self.windowID = windowID; self.isFocused = isFocused
     }

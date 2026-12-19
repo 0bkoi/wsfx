@@ -32,6 +32,7 @@ final class PeekWindow {
     /// a parked window would replace the one the slide draws with its shadow and sharpness.
     private var thumbnails: [UInt32: (image: CGImage, takenAt: TimeInterval)] = [:]
     private var thumbnailsAskedAt: TimeInterval = 0
+    private var hostMarks: [UInt32: CALayer] = [:]
     private var iconLayers: [UInt32: CALayer] = [:]
     private let blur = NSVisualEffectView()
     private var colors: PanelColors?
@@ -290,6 +291,22 @@ final class PeekWindow {
                 if ws.isScrolling { container.removeAllAnimations() }
                 slide(container, to: rect, animated: !isNew && !ws.isScrolling)
                 CATransaction.commit()
+                if let rgb = win.hostColor, rect.width >= 7, rect.height >= 6 {
+                    let mark = hostMarks[win.windowID] ?? CALayer()
+                    if mark.superlayer == nil {
+                        mark.zPosition = 2
+                        mark.cornerRadius = 1.5
+                        mark.borderWidth = 0.5
+                        mark.borderColor = NSColor.black.withAlphaComponent(0.55).cgColor
+                        container.addSublayer(mark)
+                        hostMarks[win.windowID] = mark
+                    }
+                    mark.frame = CGRect(x: 1, y: rect.height - 4, width: min(11, rect.width - 2), height: 3)
+                    mark.backgroundColor = NSColor(srgbRed: CGFloat(rgb >> 16 & 255)/255,
+                        green: CGFloat(rgb >> 8 & 255)/255, blue: CGFloat(rgb & 255)/255, alpha: 1).cgColor
+                } else {
+                    hostMarks.removeValue(forKey: win.windowID)?.removeFromSuperlayer()
+                }
                 if let icon = icon(for: win.bundleID) {
                     // In the corner, clear of the thumbnail's content.
                     let side = min(max(min(rect.width, rect.height) * 0.35, 8), 16)
@@ -318,6 +335,7 @@ final class PeekWindow {
             layer.removeFromSuperlayer()
             windowLayers[id] = nil
             iconLayers[id] = nil
+            hostMarks[id] = nil
         }
         thumbnails = thumbnails.filter { seen.contains($0.key) }
         if flash { self.flash() }

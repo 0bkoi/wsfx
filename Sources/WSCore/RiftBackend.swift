@@ -60,7 +60,8 @@ public final class RiftBackend: WorkspaceBackend {
                 let column = win["is_floating"] as? Bool == true ? nil : position?["column"] as? Int
                 return WindowInfo(frame: rect, bundleID: win["bundle_id"] as? String,
                                   windowID: UInt32(exactly: win["window_server_id"] as? Int ?? 0) ?? 0,
-                                  isFocused: (win["is_focused"] as? Bool) == true, column: column)
+                                  isFocused: (win["is_focused"] as? Bool) == true, column: column,
+                                  title: win["title"] as? String ?? "")
             }
             return Workspace(index: index, isActive: (w["is_active"] as? Bool) == true,
                              windows: frames, isScrolling: (w["layout_mode"] as? String) == "scrolling")
