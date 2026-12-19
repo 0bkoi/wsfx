@@ -18,7 +18,10 @@ public struct Workspace {
     public let isActive: Bool
     public let windows: [WindowInfo]
 
-    public init(index: Int, isActive: Bool, windows: [WindowInfo]) {
+    public let isScrolling: Bool
+
+    public init(index: Int, isActive: Bool, windows: [WindowInfo], isScrolling: Bool = false) {
+        self.isScrolling = isScrolling
         self.index = index; self.isActive = isActive; self.windows = windows
     }
 
@@ -31,8 +34,11 @@ public struct WindowInfo {
     public let bundleID: String?
     public let windowID: UInt32
     public let isFocused: Bool
+    public let column: Int?
 
-    public init(frame: CGRect, bundleID: String?, windowID: UInt32, isFocused: Bool = false) {
+    public init(frame: CGRect, bundleID: String?, windowID: UInt32, isFocused: Bool = false,
+                column: Int? = nil) {
+        self.column = column
         self.frame = frame; self.bundleID = bundleID; self.windowID = windowID; self.isFocused = isFocused
     }
 }

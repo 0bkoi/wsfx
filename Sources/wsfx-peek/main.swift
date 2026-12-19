@@ -208,9 +208,35 @@ CFNotificationCenterAddObserver(
     { _, _, _, _, _ in
         DispatchQueue.main.async {
             peek.togglePin()
+            viewportTimer?.invalidate()
+            viewportTimer = nil
+            if peek.pinned {
+                viewportTimer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { _ in refreshViewport() }
+            }
             if peek.pinned && !dispatcher.busy { refresh(followUp: false, flash: false) }
         }
     },
     "io.github.0bkoi.wsfx.toggle-peek" as CFString, nil, .deliverImmediately)
+
+// Moving between columns need not change workspace. Only a pinned
+// scrolling preview needs extra geometry updates. Reuse existing pictures.
+var queryingViewport = false
+var viewportTimer: Timer?
+func refreshViewport() {
+    guard peek.pinned, !dispatcher.busy, !queryingViewport,
+          let active = shots.workspaces.first(where: { $0.isActive }), active.isScrolling else { return }
+    let index = active.index
+    queryingViewport = true
+    let ticket = generation
+    refreshQueue.async {
+        let ws = backend.workspaces()
+        DispatchQueue.main.async {
+            queryingViewport = false
+            guard peek.pinned, !dispatcher.busy, generation == ticket,
+                  ws.contains(where: { $0.isActive && $0.index == index }) else { return }
+            peek.show(ws, updateHighlight: false, flash: false)
+        }
+    }
+}
 
 app.run()

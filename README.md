@@ -6,6 +6,8 @@ Workspaces on a map. wsfx treats the virtual workspaces of the [Rift](https://gi
 
 ![Switching workspaces: the windows slide, the overview map follows, the wallpaper shifts](docs/demo.gif)
 
+For scrolling workspaces, Peek clips windows to the screen. A small accent bar shows the position and proportion of the visible columns. It disappears when the whole strip fits.
+
 ## What you get
 
 **Moving around a grid.** 5×5 by default, in four directions. Every effect knows which way you are going.

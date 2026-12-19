@@ -13,6 +13,7 @@ final class PeekWindow {
     private let hold: Double
     private let screen: NSScreen
     private var cells: [CALayer] = []
+    private var tracks: [Int: (rail: CALayer, thumb: CALayer)] = [:]
     private(set) var pinned = false
     private var fadeOut: DispatchWorkItem?
 
@@ -196,9 +197,43 @@ final class PeekWindow {
         }
     }
 
+    private func updateTracks(_ workspaces: [Workspace], display: CGSize) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        for track in tracks.values { track.rail.isHidden = true }
+        for ws in workspaces where ws.isScrolling && cells.indices.contains(ws.index) {
+            guard let range = scrollingViewport(ws.windows, display: display) else { continue }
+            let frame = cells[ws.index].frame
+            let rail: CALayer, thumb: CALayer
+            if let track = tracks[ws.index] {
+                (rail, thumb) = track
+            } else {
+                rail = CALayer()
+                thumb = CALayer()
+                rail.zPosition = 10000
+                rail.cornerRadius = 2.5
+                rail.backgroundColor = NSColor.black.withAlphaComponent(0.48).cgColor
+                thumb.cornerRadius = 1.5
+                rail.addSublayer(thumb)
+                root.addSublayer(rail)
+                tracks[ws.index] = (rail, thumb)
+            }
+            rail.isHidden = false
+            rail.frame = CGRect(x: frame.minX + 12, y: frame.minY + 4, width: frame.width - 24, height: 5)
+            let width = rail.bounds.width - 2
+            let fraction = range.upperBound - range.lowerBound
+            let length = max(6, width * fraction)
+            let offset = (width - length) * range.lowerBound / (1 - fraction)
+            thumb.frame = CGRect(x: 1 + offset, y: 1, width: length, height: 3)
+            thumb.backgroundColor = accent.cgColor
+        }
+    }
+
     func show(_ workspaces: [Workspace], updateHighlight: Bool, flash: Bool = true) {
         let display = screen.frame.size
         updateCellBackgrounds()
+        updateTracks(workspaces, display: display)
         for (i, l) in cells.enumerated() {
             let active = workspaces.first { $0.index == i }?.isActive == true
             if active && updateHighlight {
@@ -215,10 +250,14 @@ final class PeekWindow {
             for win in ws.windows {
                 let r = windowRect(tile: win.frame, captured: shots[win.windowID]?.size)
                 // Rift reports top-left based frames; layers are bottom-left based.
-                let rect = CGRect(x: cellFrame.minX + r.minX / display.width * cell.width,
-                                  y: cellFrame.minY + (1 - r.maxY / display.height) * cell.height,
-                                  width: r.width / display.width * cell.width,
-                                  height: r.height / display.height * cell.height).insetBy(dx: 1, dy: 1)
+                let clip = ws.isScrolling ? scrollingPreview(r, display: display) : nil
+                if ws.isScrolling && clip == nil { continue }
+                let visible = clip?.frame ?? r
+                let rect = CGRect(x: cellFrame.minX + visible.minX / display.width * cell.width,
+                                  y: cellFrame.minY + (1 - visible.maxY / display.height) * cell.height,
+                                  width: visible.width / display.width * cell.width,
+                                  height: visible.height / display.height * cell.height).insetBy(dx: 1, dy: 1)
+                if ws.isScrolling && (rect.size.width < 1 || rect.size.height < 1) { continue }
                 seen.insert(win.windowID)
                 let container: CALayer
                 let isNew: Bool
@@ -243,11 +282,22 @@ final class PeekWindow {
                     container.contents = nil
                     container.backgroundColor = (ws.isActive ? accent.withAlphaComponent(0.7) : ink.withAlphaComponent(0.35)).cgColor
                 }
-                slide(container, to: rect, animated: !isNew)
+                // Change the source crop and its destination together. A spring
+                // overshoot on a cropped column would cross the cell edge.
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                container.contentsRect = clip?.contents ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+                if ws.isScrolling { container.removeAllAnimations() }
+                slide(container, to: rect, animated: !isNew && !ws.isScrolling)
+                CATransaction.commit()
                 if let icon = icon(for: win.bundleID) {
                     // In the corner, clear of the thumbnail's content.
                     let side = min(max(min(rect.width, rect.height) * 0.35, 8), 16)
-                    let frame = CGRect(x: rect.width - side - 1, y: 1, width: side, height: side)
+                    var bottom: CGFloat = 1
+                    if let rail = tracks[ws.index]?.rail, !rail.isHidden {
+                        bottom = max(bottom, min(rect.height - side, rail.frame.maxY + 2 - rect.minY))
+                    }
+                    let frame = CGRect(x: rect.width - side - 1, y: bottom, width: side, height: side)
                     if let existing = iconLayers[win.windowID] {
                         // Same spring as the thumbnail, so the icon stays centered on the way.
                         slide(existing, to: frame, animated: !isNew)

@@ -73,3 +73,31 @@ private func captureImage(width: Int, height: Int, littleEndian: Bool = true,
     }
     #expect(capturedWindowBody(in: ambiguous, width: 8, height: 12, shadowSpace: 30) == nil)
 }
+
+@Test func scrollingPreviewCropsBothEdgesAndSkipsParkedColumns() {
+    let screen = CGSize(width: 1000, height: 800)
+    let frame = CGRect(x: -300, y: 0, width: 600, height: 800)
+    let left = scrollingPreview(frame, display: screen)
+    #expect(left?.frame == CGRect(x: 0, y: 0, width: 300, height: 800))
+    #expect(left?.contents == CGRect(x: 0.5, y: 0, width: 0.5, height: 1))
+    let right = scrollingPreview(frame.offsetBy(dx: 1000, dy: 0), display: screen)
+    #expect(right?.contents == CGRect(x: 0, y: 0, width: 0.5, height: 1))
+    #expect(scrollingPreview(frame.offsetBy(dx: 1299, dy: 0), display: screen) == nil)
+    #expect(scrollingPreview(frame.offsetBy(dx: -299, dy: 0), display: screen) == nil)
+}
+
+@Test func viewportCountsParkedColumnsOnceAndTracksPartialEdges() {
+    func column(_ index: Int?, _ x: CGFloat, _ width: CGFloat = 500) -> WindowInfo {
+        WindowInfo(frame: CGRect(x: x, y: 0, width: width, height: 400),
+                   bundleID: nil, windowID: 0, column: index)
+    }
+    func bar(_ windows: [WindowInfo]) -> ClosedRange<CGFloat>? {
+        scrollingViewport(windows, display: CGSize(width: 1000, height: 800))
+    }
+    #expect(bar([column(0, 0), column(1, 500)]) == nil)
+    #expect(bar([column(0, 0), column(1, 500), column(2, 999), column(3, 999)]) == 0...0.5)
+    #expect(bar([column(0, -499), column(1, -499), column(2, 0), column(3, 500)]) == 0.5...1)
+    #expect(bar([column(2, 750), column(0, -250), column(1, 250), column(1, 250),
+                 column(3, 999), column(nil, 0)]) == 0.125...0.625)
+    #expect(bar([column(0, -500, 1000), column(1, 500)]) == (1.0 / 3.0)...1)
+}
