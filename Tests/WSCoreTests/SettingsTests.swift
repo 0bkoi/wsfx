@@ -106,3 +106,12 @@ import Testing
     #expect(PeekSettings(values: ["circleOrigin": "moon"])[.circleOrigin] == "edge")
     #expect(PeekSettings(values: ["slideEffect": "moon"]).switchStyle == .slide)
 }
+
+@Test func colorsAreReadFromTheirGroup() {
+    let light = PeekSettings(values: PeekSettings.flattened(["colors": ["accent": "#0098fd", "background": "E4E5F5"]])).colors
+    #expect(light.accent == RGB("#0098FD"))
+    #expect(light.isLight)
+    let unset = PeekSettings(values: ["accentColor": "blue", "backgroundColor": "#12"]).colors
+    #expect(unset.accent == RGB("#0DB7D4"))
+    #expect(unset.background == nil && !unset.isLight)
+}

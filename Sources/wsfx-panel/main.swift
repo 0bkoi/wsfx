@@ -53,10 +53,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let timings = CommandLine.arguments.contains("--timings")
         let state = FloatState(width: timings ? PanelWidth.withTimings : PanelWidth.controls, height: panelHeight,
                                collapsed: CommandLine.arguments.contains("--collapsed"))
+        let colors = PeekSettings.load().colors
+        let tint = colors.background.map { Color(red: $0.red, green: $0.green, blue: $0.blue) } ?? Glass().tint
         // Follows the sliders as they are dragged, before anything is saved.
         looks = model.$numbers.sink { values in
             let value = { (item: NumberSetting) in values[item.key] ?? item.fallback }
-            let glass = Glass(opacity: value(.panelOpacity) / 100, blur: Int(value(.panelBlur)))
+            let glass = Glass(tint: tint, opacity: value(.panelOpacity) / 100, blur: Int(value(.panelBlur)),
+                              isLight: colors.isLight)
             if glass != state.glass { state.glass = glass }
         }
         window = FloatingController(state: state, rootView: Panel(model: model, state: state))

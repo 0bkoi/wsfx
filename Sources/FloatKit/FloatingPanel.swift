@@ -8,11 +8,15 @@ public struct Glass: Equatable {
     public var opacity: Double
     /// Radius in points; 0 leaves what is behind sharp.
     public var blur: Int
+    /// Whether the tint is light, so text and controls are drawn dark.
+    public var isLight: Bool
 
-    public init(tint: Color = Color(red: 0x18 / 255, green: 0x21 / 255, blue: 0x33 / 255), opacity: Double = 0.55, blur: Int = 12) {
+    public init(tint: Color = Color(red: 0x18 / 255, green: 0x21 / 255, blue: 0x33 / 255), opacity: Double = 0.55, blur: Int = 12,
+                isLight: Bool = false) {
         self.tint = tint
         self.opacity = opacity
         self.blur = blur
+        self.isLight = isLight
     }
 }
 
@@ -71,8 +75,6 @@ public final class FloatingController {
         // No system shadow: it is cast by whatever is opaque enough inside, shows through the
         // glass, and stays as it was after the contents change.
         window.hasShadow = false
-        // The glass is dark, so text and controls are drawn for a dark background.
-        window.appearance = NSAppearance(named: .darkAqua)
         let host = Host(rootView: rootView)
         host.sizingOptions = []
         window.contentView = host
@@ -87,6 +89,9 @@ public final class FloatingController {
 
     /// Resizes around the top corner nearer to the screen edge and stays on screen.
     private func fit() {
+        // Text and controls are drawn to suit the glass, not the system's light or dark mode.
+        let appearance: NSAppearance.Name = state.glass.isLight ? .aqua : .darkAqua
+        if window.appearance?.name != appearance { window.appearance = NSAppearance(named: appearance) }
         let old = window.frame, size = state.size
         let visible = (window.screen ?? NSScreen.main)?.visibleFrame ?? old
         var x = old.midX > visible.midX ? old.maxX - size.width : old.minX

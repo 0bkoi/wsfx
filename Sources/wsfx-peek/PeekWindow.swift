@@ -31,7 +31,11 @@ final class PeekWindow {
     private var thumbnails: [UInt32: (image: CGImage, takenAt: TimeInterval)] = [:]
     private var thumbnailsAskedAt: TimeInterval = 0
     private var iconLayers: [UInt32: CALayer] = [:]
-    private let accent = NSColor(srgbRed: 0x0d / 255, green: 0xb7 / 255, blue: 0xd4 / 255, alpha: 1)
+    private let blur = NSVisualEffectView()
+    private var colors: PanelColors?
+    private var accent = NSColor.controlAccentColor
+    /// Laid thinly over the background for edges and cells: white on dark, black on light.
+    private var ink = NSColor.white
 
     init(screen: NSScreen, grid: Grid, hold: Double, shots: WindowShots, wallpaper: Wallpaper) {
         self.wallpaper = wallpaper
@@ -58,11 +62,10 @@ final class PeekWindow {
         let view = NSView(frame: NSRect(origin: .zero, size: frame.size))
         view.wantsLayer = true
         body = NSView(frame: view.bounds.insetBy(dx: margin, dy: margin))
-        let blur = NSVisualEffectView(frame: body.bounds)
+        blur.frame = body.bounds
         blur.material = .hudWindow
         blur.blendingMode = .behindWindow
         blur.state = .active
-        blur.appearance = NSAppearance(named: .darkAqua)
         // A mask image is what rounds a behind-window blur (and the window shadow with it).
         let radius: CGFloat = 14, side = radius * 2 + 1
         let mask = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
@@ -77,10 +80,8 @@ final class PeekWindow {
         let canvas = NSView(frame: body.bounds)
         canvas.layer = root
         canvas.wantsLayer = true
-        root.backgroundColor = NSColor(white: 0.04, alpha: 0.55).cgColor
         root.cornerRadius = radius
         root.borderWidth = 1
-        root.borderColor = NSColor(white: 1, alpha: 0.16).cgColor
         body.addSubview(canvas)
         view.addSubview(body)
         window.contentView = view
@@ -100,10 +101,27 @@ final class PeekWindow {
 
         highlight.cornerRadius = 6
         highlight.borderWidth = 2
-        highlight.borderColor = accent.cgColor
-        highlight.backgroundColor = NSColor(white: 1, alpha: 0.12).cgColor
         highlight.isHidden = true
         root.addSublayer(highlight)
+        applyColors()
+    }
+
+    /// Takes the colors from the settings file, if they changed.
+    private func applyColors() {
+        let new = PeekSettings.load().colors
+        guard new != colors else { return }
+        colors = new
+        accent = NSColor(new.accent)
+        ink = new.isLight ? .black : .white
+        blur.appearance = NSAppearance(named: new.isLight ? .aqua : .darkAqua)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        root.backgroundColor = (new.background.map { NSColor($0) } ?? NSColor(white: 0.04, alpha: 1)).withAlphaComponent(0.55).cgColor
+        root.borderColor = ink.withAlphaComponent(0.16).cgColor
+        highlight.borderColor = accent.cgColor
+        highlight.backgroundColor = NSColor(white: 1, alpha: 0.12).cgColor
+        cells.forEach { $0.backgroundColor = ink.withAlphaComponent(0.06).cgColor }
+        CATransaction.commit()
     }
 
     /// Moves `layer` to `frame`, sliding from wherever it currently is drawn.
@@ -182,7 +200,6 @@ final class PeekWindow {
         updateCellBackgrounds()
         for (i, l) in cells.enumerated() {
             let active = workspaces.first { $0.index == i }?.isActive == true
-            l.backgroundColor = NSColor(white: 1, alpha: 0.06).cgColor
             if active && updateHighlight {
                 slide(highlight, to: l.frame, animated: !highlight.isHidden)
                 highlight.isHidden = false
@@ -223,7 +240,7 @@ final class PeekWindow {
                     container.backgroundColor = nil
                 } else {
                     container.contents = nil
-                    container.backgroundColor = (ws.isActive ? accent.withAlphaComponent(0.7) : NSColor(white: 1, alpha: 0.35)).cgColor
+                    container.backgroundColor = (ws.isActive ? accent.withAlphaComponent(0.7) : ink.withAlphaComponent(0.35)).cgColor
                 }
                 slide(container, to: rect, animated: !isNew)
                 if let icon = icon(for: win.bundleID) {
@@ -297,6 +314,7 @@ final class PeekWindow {
 
     private func flash() {
         guard PeekSettings.load()[.peek] else { return }
+        applyColors()
         refreshThumbnails()
         if !window.isVisible { rise() }
         window.orderFrontRegardless()
@@ -359,4 +377,8 @@ final class PeekWindow {
             } completionHandler: { self.window.invalidateShadow() }
         }
     }
+}
+
+private extension NSColor {
+    convenience init(_ color: RGB) { self.init(srgbRed: color.red, green: color.green, blue: color.blue, alpha: 1) }
 }

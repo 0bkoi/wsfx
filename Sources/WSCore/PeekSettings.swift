@@ -30,6 +30,7 @@ public struct PeekSettings {
         "edgeBumpMs": ("overview", "edgeBumpMs"), "edgePeak": ("overview", "edgePeak"),
         "wallpaperEnabled": ("wallpaper", "enabled"), "wallpaperImage": ("wallpaper", "image"), "parallaxEnabled": ("wallpaper", "parallax"),
         "wallpaperZoomPercent": ("wallpaper", "zoomPercent"),
+        "accentColor": ("colors", "accent"), "backgroundColor": ("colors", "background"),
         "panelOpacity": ("panel", "opacity"), "panelBlur": ("panel", "blur"),
         "recordWindowMoves": ("debug", "recordWindowMoves"),
     ]
@@ -116,6 +117,8 @@ public struct PeekSettings {
     }
 
     public subscript(key: String) -> Double? { number(values[key]) }
+
+    func color(_ key: String) -> RGB? { (values[key] as? String).flatMap(RGB.init) }
 
     /// Whether adjacent switches are drawn by the window slide.
     public var windowSlideEnabled: Bool {

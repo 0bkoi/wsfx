@@ -36,7 +36,7 @@ private struct SquareButton: ButtonStyle {
             configuration.label
                 .frame(width: 26, height: 24)
                 .background(RoundedRectangle(cornerRadius: 6)
-                    .fill(.white.opacity(configuration.isPressed ? 0.28 : hovered ? 0.18 : 0.08)))
+                    .fill(.primary.opacity(configuration.isPressed ? 0.28 : hovered ? 0.18 : 0.08)))
                 .contentShape(Rectangle())
                 .onHover { hovered = $0 }
         }
@@ -94,11 +94,14 @@ public struct FloatingShell<Dot: View, Buttons: View, Content: View>: View {
         .frame(width: state.size.width, height: state.size.height, alignment: .top)
         .background(state.glass.tint.opacity(state.glass.opacity))
         .clipShape(shape)
-        // A thin edge, brighter at the top, like light catching glass.
-        .overlay(shape.strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(0.44), location: 0),
+        // A thin edge, brighter at the top, like light catching glass. White would not show
+        // on light glass, which gets an even dark one.
+        .overlay(shape.strokeBorder(state.glass.isLight
+                                        ? AnyShapeStyle(.black.opacity(0.18))
+                                        : AnyShapeStyle(LinearGradient(stops: [.init(color: .white.opacity(0.44), location: 0),
                                                            .init(color: .white.opacity(0.16), location: 0.3),
                                                            .init(color: .white.opacity(0.08), location: 1)],
-                                                   startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                                                   startPoint: .top, endPoint: .bottom)), lineWidth: 1)
             .allowsHitTesting(false))
     }
 }

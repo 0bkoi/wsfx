@@ -95,7 +95,7 @@ wsfx-peek 没有运行时，`wsfx-switch` 照样切换，只是没有效果。
 
 ## 设置
 
-`~/.config/wsfx/peek.json`，标准 JSON，按部分分组。[config/peek.json](config/peek.json) 列出了所有设置和默认值，要改哪项抄哪项。面板改的也是这个文件，改动立即或在下次切换时生效；手工修改在下次切换时生效。网格大小要 `wsfx restart`。旧版本写的、所有键都在最外层的文件仍然能读，下次保存时会自动归组。
+`~/.config/wsfx/peek.json`，标准 JSON，按部分分组。[config/peek.json](config/peek.json) 列出了所有设置和默认值，要改哪项抄哪项。面板改的也是这个文件，改动立即或在下次切换时生效；手工修改在下次切换时生效。网格大小要 `wsfx restart`。`colors.background`（`"#RRGGBB"`，默认不设）是概览图和面板的底色，设成浅色时文字和描边会变深；面板在打开时读取颜色。旧版本写的、所有键都在最外层的文件仍然能读，下次保存时会自动归组。
 
 | 设置 | 默认 | 含义 |
 |---|---|---|

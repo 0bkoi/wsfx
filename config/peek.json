@@ -20,6 +20,7 @@
     "edgePeak": 0.35
   },
   "wallpaper": { "enabled": 1, "parallax": 1, "zoomPercent": 112 },
+  "colors": { "accent": "#0DB7D4" },
   "panel": { "opacity": 55, "blur": 12 },
   "debug": { "recordWindowMoves": 0 }
 }

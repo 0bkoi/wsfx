@@ -95,7 +95,7 @@ If wsfx-peek is not running, `wsfx-switch` still switches, just without effects.
 
 ## Settings
 
-`~/.config/wsfx/peek.json`, plain JSON, one object per part. [config/peek.json](config/peek.json) lists every setting with its default; copy what you want to change. The panel edits the same file and its changes apply at once or from the next switch; edits by hand apply from the next switch. The grid size needs `wsfx restart`. Files written by earlier versions, with all keys at the top level, are still read and are regrouped the next time something is saved.
+`~/.config/wsfx/peek.json`, plain JSON, one object per part. [config/peek.json](config/peek.json) lists every setting with its default; copy what you want to change. The panel edits the same file and its changes apply at once or from the next switch; edits by hand apply from the next switch. The grid size needs `wsfx restart`. `colors.background` (`"#RRGGBB"`, unset by default) tints the overview map and the panel; with a light one, text and edges turn dark. The panel reads colors when it opens. Files written by earlier versions, with all keys at the top level, are still read and are regrouped the next time something is saved.
 
 | Setting | Default | Meaning |
 |---|---|---|
