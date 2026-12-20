@@ -19,6 +19,8 @@ public extension NumberSetting {
     static var slideMs: NumberSetting { SwitchStyle.slide.duration }
     static let blindsSlats = NumberSetting(key: "blindsSlats", title: "Number of slats", unit: "", range: 4...30, fallback: 12)
     static let slideGap = NumberSetting(key: "slideGapPoints", title: "Gap between workspaces", unit: "pt", range: 0...800, fallback: 96)
+    /// How far the desktop goes along with a four-finger drag before release; 0 moves only the map.
+    static let dragFollow = NumberSetting(key: "dragFollowPercent", title: "Follow finger drags", unit: "%", range: 0...100, fallback: 100)
     /// How long the picture moves before Rift is asked to switch under it.
     static let switchLead = NumberSetting(key: "switchLeadMs", title: "Switch head start", unit: "ms", range: 0...250, fallback: 60)
 
@@ -75,7 +77,11 @@ public struct ChoiceSetting {
         ("follow", "Follow"), ("horizontal", "Horizontal"), ("vertical", "Vertical")])
     public static let circleOrigin = ChoiceSetting(key: "circleOrigin", title: "Grows from", options: [
         ("edge", "Edge"), ("center", "Center")])
-    public static let all = [blindsDirection, circleOrigin]
+    /// `drag` goes anywhere and switches on release; `step` switches to the neighbour at
+    /// once, one per stroke.
+    public static let swipeMode = ChoiceSetting(key: "swipeMode", title: "Swipe", options: [
+        ("drag", "Drag anywhere"), ("step", "One step")])
+    public static let all = [blindsDirection, circleOrigin, swipeMode]
 }
 
 /// How a switch is drawn. Each style states its own settings here; the panel shows
@@ -110,7 +116,7 @@ public enum SwitchStyle: String, CaseIterable {
 
     public var numbers: [NumberSetting] {
         switch self {
-        case .slide: [.slideGap]
+        case .slide: [.slideGap, .dragFollow]
         case .blinds: [.blindsSlats]
         default: []
         }

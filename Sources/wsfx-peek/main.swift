@@ -53,6 +53,10 @@ func debugLog(_ line: String) { FlightLog.write(line) }
 // Rift queries and window captures can finish after a newer key press.
 var previewRevision = 0
 var pendingIndex: Int?
+/// Where Rift is, known as soon as a switch is done; the captures in `shots` follow later.
+/// The revision turns away answers to questions asked before that.
+var activeIndex: Int?
+var activeRevision = 0
 var reconciliation: DispatchWorkItem?
 var queuedRefresh: DispatchWorkItem?
 
@@ -150,12 +154,24 @@ let desktopTransition = DesktopTransition(shots: shots, grid: grid, wallpaper: w
 let dispatcher = Dispatcher(grid: grid, backend: backend, transition: desktopTransition) { direction in
     peek.bump(direction.rawValue)
     refresh()
+} settled: { index in
+    activeRevision += 1
+    activeIndex = index
 }
 func followActive(animated: Bool, then check: ((Int) -> Void)? = nil) {
     let ticket = wallpaper.ticket
+    let revision = activeRevision
     DispatchQueue.global(qos: .userInitiated).async {
         guard let active = backend.activeIndex() else { return }
         DispatchQueue.main.async {
+            if revision == activeRevision {
+                activeIndex = active
+                // Rift also announces the switch before this drag: only a real move ends it.
+                if let origin = dragOrigin, origin != active {
+                    desktopTransition.dropDrag()
+                    cancelGridDrag()
+                }
+            }
             wallpaper.move(to: active, ticket: ticket, animated: animated)
             check?(active)
         }
@@ -165,7 +181,6 @@ func followActive(animated: Bool, then check: ((Int) -> Void)? = nil) {
 wallpaper.onSlideEnd = { followActive(animated: true) }
 
 backend.subscribe {
-    cancelGridDrag()
     // While the dispatcher is switching it reports the end itself; an event then may be for
     // a workspace the presses have already left behind.
     var check: ((Int) -> Void)?
@@ -241,29 +256,56 @@ func refreshViewport() {
     }
 }
 
-/// A drag only moves the highlight. Workspace events and keyboard navigation
+/// A drag moves the highlight and the picture of the desktop; Rift switches on release. Workspace events and keyboard navigation
 /// take precedence; discard the rest of a superseded physical gesture.
 private var dragSession: UInt64?
 private var dragOrigin: Int?
 private var dragTimeout: Timer?
+/// The current stroke is to switch one step and has not done so yet.
+private var stepPending = false
 
 func cancelGridDrag() {
     dragTimeout?.invalidate()
     dragTimeout = nil
     guard let origin = dragOrigin else { return }
     dragOrigin = nil
-    peek.releaseDrag(at: pendingIndex ?? shots.workspaces.first(where: { $0.isActive })?.index ?? origin)
+    desktopTransition.endDrag(returning: true)
+    peek.releaseDrag(at: pendingIndex ?? activeIndex ?? origin)
 }
 
 func handleGridDrag(_ sample: GridDrag) {
     if sample.session != dragSession {
         cancelGridDrag()
+        stepPending = false
+        if sample.phase == .move, PeekSettings.load()[.swipeMode] == "step" {
+            dragSession = sample.session
+            stepPending = true
+        }
+    }
+    if stepPending {
+        guard sample.phase != .cancel, let direction = sample.step else { return }
+        stepPending = false
+        dispatcher.swipe(direction)
+        return
+    }
+    if sample.session != dragSession {
+        // A stroke begun while a switch is finishing is taken up right after it.
+        guard sample.phase == .move, !dispatcher.busy, let active = activeIndex else { return }
         dragSession = sample.session
-        guard sample.phase == .move, !dispatcher.busy, pendingIndex == nil,
-              let active = shots.workspaces.first(where: { $0.isActive }) else { return }
-        dragOrigin = active.index
+        dragOrigin = active
         previewRevision += 1
-        debugLog("grid drag began at \(active.index)")
+        debugLog("grid drag began at \(active)")
+        // The windows may have changed since the last switch: ask before drawing them.
+        let session = sample.session
+        DispatchQueue.global(qos: .userInteractive).async {
+            let ws = backend.workspaces()
+            DispatchQueue.main.async {
+                guard dragSession == session, dragOrigin == active,
+                      ws.first(where: \.isActive)?.index == active else { return }
+                shots.setWorkspaces(ws)
+                desktopTransition.beginDrag(from: active)
+            }
+        }
     }
     guard let origin = dragOrigin else { return }
     guard !dispatcher.busy, sample.phase != .cancel,
@@ -278,8 +320,10 @@ func handleGridDrag(_ sample: GridDrag) {
         peek.releaseDrag(at: position.target)
         debugLog("grid drag released \(origin) -> \(position.target)")
         dispatcher.releaseDrag(from: origin, to: position.target)
+        desktopTransition.endDrag(returning: position.target == origin)
     } else {
         peek.drag(toColumn: position.x, row: position.y)
+        desktopTransition.drag(to: CGPoint(x: position.x, y: position.y))
         // Lost final datagrams or a restarting window manager must never commit.
         if let timer = dragTimeout {
             timer.fireDate = Date(timeIntervalSinceNow: 10)

@@ -60,6 +60,8 @@ final class WindowSlide {
     private var viewport = CGRect.zero
     private var crop = CGRect.zero
     private var endTime: CFTimeInterval = 0
+    /// Set while fingers hold the camera, until a switch takes over or it goes back.
+    private var drag: DragCamera?
     private var backingScale: CGFloat = 2
 
     init(shots: WindowShots, grid: Grid, wallpaper: Wallpaper) {
@@ -128,6 +130,7 @@ final class WindowSlide {
 
     func cancel() {
         token = nil
+        drag = nil
         visible = false
         panel.orderOut(nil)
         wallpaper.endSlide()
@@ -307,6 +310,35 @@ final class WindowSlide {
 
     // MARK: Switching
 
+    /// Sizes the panel and puts the backdrop in. False, with everything dropped, if it cannot.
+    private func setStage(on screen: NSScreen, rect: CGRect, settings: PeekSettings, continuing: Bool) -> Bool {
+        let primary = NSScreen.screens.first ?? screen
+        let covered = coverage(of: screen, below: primary.frame.maxY - rect.minY, primary: primary)
+        guard !covered.viewport.isEmpty else { cancel(); return false }
+        // Without the wallpaper there is nothing to hide the real windows behind.
+        guard wallpaper.prepareSlide() else {
+            cancel()
+            debugLog("window slide skipped: no wallpaper")
+            return false
+        }
+        backingScale = screen.backingScaleFactor
+        // Mid-move the stage stays as it is; only the effect's destination changes.
+        guard !continuing else { return true }
+        (viewport, crop) = covered
+        choose(settings.switchStyle)
+        effect.setUp(pageSize: viewport.size, settings: settings)
+        panel.setFrame(viewport, display: true)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        backdrop.frame = CGRect(origin: CGPoint(x: screen.frame.minX - viewport.minX, y: screen.frame.minY - viewport.minY),
+                                size: screen.frame.size)
+        iconLayer.frame = CGRect(origin: .zero, size: viewport.size)
+        iconLayer.contentsScale = screen.backingScaleFactor
+        iconLayer.contents = icons.flatMap { $0.area == crop ? $0.image : nil }
+        CATransaction.commit()
+        return true
+    }
+
     func begin(screen: NSScreen, rect: CGRect, from: Int, to index: Int, settings: PeekSettings,
                source: [UInt32], target: [UInt32], carried window: UInt32?, deadline: Double?,
                ready: @escaping () -> Void) {
@@ -315,36 +347,12 @@ final class WindowSlide {
         if !continuing { cancel() }
         let id = UUID()
         token = id
+        drag = nil
         begunAt = CACurrentMediaTime()
         waitingOn = ""
         confirmed = false
         refreshedAfterConfirm = false
-        let primary = NSScreen.screens.first ?? screen
-        let area = CGRect(x: rect.minX, y: primary.frame.maxY - rect.maxY, width: rect.width, height: rect.height)
-        let covered = coverage(of: screen, below: area.maxY, primary: primary)
-        guard !covered.viewport.isEmpty else { cancel(); ready(); return }
-        // Without the wallpaper there is nothing to hide the real windows behind.
-        guard wallpaper.prepareSlide() else {
-            cancel()
-            ready()
-            debugLog("window slide skipped: no wallpaper")
-            return
-        }
-        // Mid-move the stage stays as it is; only the effect's destination changes.
-        if !continuing {
-            (viewport, crop) = covered
-            choose(settings.switchStyle)
-            effect.setUp(pageSize: viewport.size, settings: settings)
-            panel.setFrame(viewport, display: true)
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            backdrop.frame = CGRect(origin: CGPoint(x: screen.frame.minX - viewport.minX, y: screen.frame.minY - viewport.minY),
-                                    size: screen.frame.size)
-            iconLayer.frame = CGRect(origin: .zero, size: viewport.size)
-            iconLayer.contentsScale = screen.backingScaleFactor
-            iconLayer.contents = icons.flatMap { $0.area == crop ? $0.image : nil }
-            CATransaction.commit()
-        }
+        guard setStage(on: screen, rect: rect, settings: settings, continuing: continuing) else { ready(); return }
         sourceIndex = continuing ? targetIndex : from
         targetIndex = index
         sourceIDs = continuing ? [] : source
@@ -359,7 +367,6 @@ final class WindowSlide {
         // What has to be on screen before the picture can replace it.
         let outgoing = source + along
         lastMoved = begunAt
-        backingScale = screen.backingScaleFactor
         let scale = backingScale
         shots.sharp = Set(sourceIDs + targetIDs + along)
         let plan = effect.plan(from: sourceIndex, to: index, continuing: continuing, settings: settings)
@@ -453,6 +460,115 @@ final class WindowSlide {
             self.cancel()
         }
     }
+
+    // MARK: Dragging
+
+    /// Fingers take hold of the camera at workspace `index`. Nothing is switched: on release
+    /// `begin` goes on from wherever the camera is, or `endDrag` takes it back.
+    func beginDrag(screen: NSScreen, rect: CGRect, from index: Int, settings: PeekSettings) {
+        let continuing = visible && panel.isVisible && carried == nil && style == .slide
+        if !continuing { cancel() }
+        let id = UUID()
+        token = id
+        begunAt = CACurrentMediaTime()
+        // There is no switch to wait for, and Rift's late news of the last one means nothing here.
+        confirmed = true
+        guard setStage(on: screen, rect: rect, settings: settings, continuing: continuing) else { return }
+        let windows = windowIDs(on: [index])
+        departing = departingWindows(previous: departing, previousTarget: targetIDs, source: [],
+                                     target: windows, continuing: continuing)
+        (sourceIndex, targetIndex, sourceIDs, targetIDs) = (index, index, [], windows)
+        shots.sharp = Set(windows)
+        let cell = CGPoint(x: index % grid.cols, y: index / grid.cols)
+        drag = DragCamera(origin: cell, follow: settings[.dragFollow] / 100)
+        if continuing {
+            pickUp(from: (effect as? SlideEffect)?.shown ?? cell)
+            return
+        }
+        // The picture replaces the real windows, so it has to show them as they are now.
+        WindowShots.capture(windows, scale: backingScale) { fresh in
+            guard self.token == id, self.drag != nil else { return }
+            guard windows.allSatisfy({ fresh[$0] != nil }) else {
+                debugLog("drag picture skipped: capture unavailable")
+                self.cancel()
+                return
+            }
+            self.shots.store(fresh)
+            self.pickUp(from: cell)
+            self.panel.orderFrontRegardless()
+            self.visible = true
+            debugLog("drag picture up +\(self.sinceBegin)ms")
+        }
+    }
+
+    private func windowIDs(on workspaces: Set<Int>) -> [UInt32] {
+        shots.workspaces.filter { workspaces.contains($0.index) }.flatMap { $0.windows.map(\.windowID) }.filter { $0 != 0 }
+    }
+
+    private func pickUp(from cell: CGPoint) {
+        drag?.pickUp(from: cell, at: CACurrentMediaTime())
+        placeCamera()
+    }
+
+    /// The fingers are over `cell`, a fractional column and row.
+    func drag(to cell: CGPoint) {
+        guard drag != nil else { return }
+        drag?.fingers = cell
+        if visible { placeCamera() }
+    }
+
+    private func placeCamera() {
+        guard let drag, let slide = effect as? SlideEffect, let id = token else { return }
+        let cell = drag.position(at: CACurrentMediaTime())
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let new = slide.place(at: cell).subtracting(cells)
+        wallpaper.drag(to: cell, from: targetIndex)
+        if !new.isEmpty {
+            cells.formUnion(new)
+            layOut()
+        }
+        CATransaction.commit()
+        // Workspaces off screen are cached at 1x: show that, and swap in sharp ones.
+        let coming = windowIDs(on: new).filter { !shots.sharp.contains($0) }
+        guard !coming.isEmpty else { return }
+        shots.sharp.formUnion(coming)
+        shots.refresh(coming, scale: backingScale, accept: { self.token == id })
+    }
+
+    func endDrag(returning: Bool) {
+        guard drag != nil, let id = token else { return }
+        guard visible else { cancel(); return }
+        if returning { goBack(); return }
+        // The switch normally takes over within a few ms. If it was dropped, do not stay up.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            guard self.token == id, self.drag != nil else { return }
+            debugLog("drag picture: no switch followed")
+            self.goBack()
+        }
+    }
+
+    func dropDrag() { if drag != nil { cancel() } }
+
+    /// Nothing was switched, so the real windows are where the camera returns to.
+    private func goBack() {
+        drag = nil
+        let id = UUID()
+        token = id
+        let plan = effect.plan(from: targetIndex, to: targetIndex, continuing: true, settings: PeekSettings.load())
+        cells.formUnion(plan.visible)
+        layOut()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        effect.run()
+        wallpaper.slide(to: targetIndex, through: plan.wallpaperPath, duration: plan.duration)
+        CATransaction.commit()
+        DispatchQueue.main.asyncAfter(deadline: .now() + plan.duration) {
+            if self.token == id { self.cancel() }
+        }
+    }
+
+    // MARK: Handing back
 
     /// Rift has switched: the target's real windows are on screen, under the panel.
     func confirm() {

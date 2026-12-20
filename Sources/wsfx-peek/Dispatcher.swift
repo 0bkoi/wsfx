@@ -18,17 +18,19 @@ final class Dispatcher {
     private struct Press {
         /// Ties the log lines of one press together.
         let number: Int
-        let direction: Direction
+        let target: SwitchTarget
         /// Take the focused window along.
         let move: Bool
-        let accepted: Double
-        var jump: (origin: Int, target: Int)? = nil
+        /// The workspace a drag started from; it no longer applies anywhere else.
+        var origin: Int? = nil
     }
 
     private let grid: Grid
     private let backend: WorkspaceBackend
     private let transition: DesktopTransition
     private let bump: (Direction) -> Void
+    /// Told which workspace is active whenever the switches under way are done.
+    private let settled: (Int) -> Void
     private var phase = Phase.idle
     private var presses = 0
     /// The press whose target Rift will be sent next.
@@ -47,21 +49,23 @@ final class Dispatcher {
     /// A switch is under way, so Rift's change events are our own and may be intermediate.
     var busy: Bool { if case .idle = phase { return false } else { return true } }
 
-    init(grid: Grid, backend: WorkspaceBackend, transition: DesktopTransition, bump: @escaping (Direction) -> Void) {
+    init(grid: Grid, backend: WorkspaceBackend, transition: DesktopTransition, bump: @escaping (Direction) -> Void,
+         settled: @escaping (Int) -> Void) {
         self.grid = grid
         self.backend = backend
         self.transition = transition
         self.bump = bump
+        self.settled = settled
         _ = DistributedNotificationCenter.default().addObserver(
             forName: .init(SwitchRequest.press), object: nil, queue: .main) { [weak self] note in
             guard let self, let token = note.object as? String, let info = note.userInfo,
-                  let direction = (info["direction"] as? String).flatMap(Direction.init),
+                  let target = (info["direction"] as? String).flatMap(Direction.init).map(SwitchTarget.step)
+                    ?? (info["workspace"] as? Int).map(SwitchTarget.workspace),
                   let expires = info["expires"] as? Double, ProcessInfo.processInfo.systemUptime < expires else { return }
             DistributedNotificationCenter.default().postNotificationName(
                 .init(SwitchRequest.accepted), object: token, userInfo: nil, deliverImmediately: true)
             self.presses += 1
-            self.accept(Press(number: self.presses, direction: direction, move: info["move"] as? Bool ?? false,
-                              accepted: ProcessInfo.processInfo.systemUptime),
+            self.accept(Press(number: self.presses, target: target, move: info["move"] as? Bool ?? false),
                         waited: info["waited"] as? Int ?? 0)
         }
     }
@@ -70,23 +74,25 @@ final class Dispatcher {
     /// invalidates its origin, so we never jump from a stale workspace.
     func releaseDrag(from: Int, to: Int) {
         guard !busy, from != to else { return }
-        let dx = to % grid.cols - from % grid.cols
-        let dy = to / grid.cols - from / grid.cols
-        let direction: Direction = abs(dx) >= abs(dy) ? (dx < 0 ? .left : .right) : (dy < 0 ? .up : .down)
         presses += 1
-        enqueue(Press(number: presses, direction: direction, move: false,
-                      accepted: ProcessInfo.processInfo.systemUptime, jump: (from, to)))
+        enqueue(Press(number: presses, target: .workspace(to), move: false, origin: from))
+    }
+
+    /// A stroke that switches to the neighbour, like a key press.
+    func swipe(_ direction: Direction) {
+        presses += 1
+        accept(Press(number: presses, target: .step(direction), move: false), waited: 0)
     }
 
     private func accept(_ press: Press, waited: Int) {
-        debugLog("press #\(press.number) \(press.move ? "move " : "")\(press.direction.rawValue) waited \(waited)ms")
+        debugLog("press #\(press.number) \(press.move ? "move " : "")\(press.target) waited \(waited)ms")
         enqueue(press)
     }
 
     private func enqueue(_ press: Press) {
         switch phase {
         case .idle:
-            // Number keys and the bar switch behind our back: ask rather than remember.
+            // Others can switch behind our back: ask rather than remember.
             phase = .querying
             held = [press]
             DispatchQueue.global(qos: .userInteractive).async { [backend] in
@@ -133,16 +139,21 @@ final class Dispatcher {
     /// Moves the target by one press and points the animation at it.
     private func step(_ press: Press) {
         let move: (from: Int, to: Int)
-        if let jump = press.jump {
-            guard jump.origin == queue.head, workspaces.contains(where: { $0.index == jump.target }) else { return }
-            move = (jump.origin, jump.target)
-            queue.select(jump.target)
-        } else if let next = queue.press(press.direction, grid: grid, count: workspaces.count) {
+        switch press.target {
+        case .step(let direction):
+            guard let next = queue.press(direction, grid: grid, count: workspaces.count) else {
+                debugLog("edge #\(press.number)")
+                bump(direction)
+                return
+            }
             move = next
-        } else {
-            debugLog("edge #\(press.number)")
-            bump(press.direction)
-            return
+        case .workspace(let index):
+            guard press.origin == nil || press.origin == queue.head else {
+                debugLog("drag dropped #\(press.number): began at \(press.origin ?? -1), now at \(queue.head)")
+                return
+            }
+            guard workspaces.contains(where: { $0.index == index }), let next = queue.jump(to: index) else { return }
+            move = next
         }
         latest = press.number
         notify_post(GotoObserver.prefix + "\(move.to)")
@@ -163,7 +174,7 @@ final class Dispatcher {
             arm = id
             deadline = max(now, accepted + 0.16)
         }
-        transition.prepare(press.direction, from: move.from, to: move.to,
+        transition.prepare(grid.direction(from: move.from, to: move.to), from: move.from, to: move.to,
                            source: windows(move.from), target: windows(move.to), carried: carried,
                            deadline: deadline) { [weak self] in
             if let arm { self?.ready(arm) }
@@ -217,6 +228,7 @@ final class Dispatcher {
 
     private func finish(success: Bool) {
         phase = .idle
+        settled(queue.active)
         transition.settled(success: success)
         if success { resume() } else { deferred = [] }
     }

@@ -56,3 +56,33 @@ private let grid = Grid(cols: 5, rows: 5)
     #expect(queue.press(.right, grid: grid, count: 25) == nil)
     #expect(queue.head == 4)
 }
+
+@Test func aJumpGoesStraightThereHoweverFar() {
+    var queue = SwitchQueue(active: 2)
+    let jump = queue.jump(to: 21)
+    #expect(jump?.from == 2 && jump?.to == 21)
+    #expect(queue.jump(to: 21) == nil)
+    #expect(queue.take() == 21)
+    // A jump during the switch starts from where that one leads.
+    #expect(queue.jump(to: 4)?.from == 21)
+    queue.finish(success: true)
+    #expect(queue.take() == 4)
+    queue.finish(success: true)
+    #expect(queue.active == 4 && queue.take() == nil)
+}
+
+@Test func switchArgumentsAreADirectionOrANumberFromOne() {
+    #expect(SwitchTarget(arguments: ["left"]) == .step(.left))
+    #expect(SwitchTarget(arguments: ["goto", "13"]) == .workspace(12))
+    for bad in [[], ["goto"], ["goto", "0"], ["goto", "x"], ["13"], ["left", "2"]] {
+        #expect(SwitchTarget(arguments: bad) == nil)
+    }
+}
+
+@Test func theSideOfAJumpIsTheLongerWay() {
+    let grid = Grid(cols: 5, rows: 5)
+    #expect(grid.direction(from: 3, to: 13) == .down)
+    #expect(grid.direction(from: 13, to: 17) == .left)
+    #expect(grid.direction(from: 0, to: 4) == .right)
+    #expect(grid.direction(from: 20, to: 1) == .up)
+}

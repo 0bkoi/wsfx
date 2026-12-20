@@ -59,6 +59,12 @@ final class DesktopPresentation {
         set(target)
     }
 
+    /// Follows a drag.
+    func track(_ position: CGPoint) {
+        imageLayer.removeAnimation(forKey: "parallax")
+        set(position)
+    }
+
     func spring(to target: CGPoint) {
         // Already heading there (the goto notice beat Rift's event): re-adding would reset the velocity.
         if isHeading(to: target) { return }

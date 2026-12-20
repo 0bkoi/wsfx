@@ -3,7 +3,31 @@ public enum Direction: String, CaseIterable {
     case left, right, up, down
 }
 
+/// Where a switch is asked to go.
+public enum SwitchTarget: Equatable {
+    case step(Direction)
+    /// Zero-based, as Rift counts.
+    case workspace(Int)
+
+    /// `left|right|up|down`, or `goto` and a number from 1, as shown in the bar.
+    public init?(arguments: [String]) {
+        if arguments.count == 1, let direction = Direction(rawValue: arguments[0]) {
+            self = .step(direction)
+        } else if arguments.count == 2, arguments[0] == "goto", let number = Int(arguments[1]), number >= 1 {
+            self = .workspace(number - 1)
+        } else {
+            return nil
+        }
+    }
+}
+
 extension Grid {
+    /// The side `to` lies on, by the longer way; sideways if both are equal.
+    public func direction(from: Int, to: Int) -> Direction {
+        let dx = to % cols - from % cols, dy = to / cols - from / cols
+        return abs(dx) >= abs(dy) ? (dx < 0 ? .left : .right) : (dy < 0 ? .up : .down)
+    }
+
     /// The workspace one step away, or nil at the edge. Left and right never wrap rows;
     /// `count` is how many workspaces exist, which may not fill the grid.
     public func neighbor(of index: Int, _ direction: Direction, count: Int) -> Int? {
@@ -41,8 +65,13 @@ public struct SwitchQueue {
         return (from, to)
     }
 
-    /// A completed drag has one absolute destination, regardless of distance.
-    public mutating func select(_ target: Int) { wanted = target }
+    /// Goes straight to a workspace, however far. Nil if the presses already lead there.
+    public mutating func jump(to target: Int) -> (from: Int, to: Int)? {
+        let from = head
+        guard target != from else { return nil }
+        wanted = target
+        return (from, target)
+    }
 
     /// The switch to send now, once nothing is in flight. Nil when there is nothing to do,
     /// including when the presses have led back to where Rift already is.

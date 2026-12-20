@@ -21,6 +21,11 @@ public struct SlideGeometry {
         return CGPoint(x: -page.x, y: -page.y)
     }
 
+    /// The camera that shows a fractional column and row; the inverse of `gridPoint`.
+    public func camera(at point: CGPoint) -> CGPoint {
+        CGPoint(x: -point.x * stride.width, y: point.y * stride.height)
+    }
+
     /// Column and row, fractional, that the camera shows at `camera`.
     public func gridPoint(_ camera: CGPoint) -> CGPoint {
         CGPoint(x: -camera.x / stride.width, y: camera.y / stride.height)

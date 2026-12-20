@@ -104,6 +104,9 @@ struct Controls: View {
                 Toggle(ToggleSetting.startFromOldCapture.title, isOn: isOn(.startFromOldCapture))
                 curve
             }
+            section("Command + four fingers") {
+                choice(.swipeMode)
+            }
             section("Overview map", enabled: .peek) {
                 Text("The grid shown briefly on each switch.").font(.caption).foregroundStyle(.secondary)
                 Toggle(ToggleSetting.peekWallpaper.title, isOn: isOn(.peekWallpaper))

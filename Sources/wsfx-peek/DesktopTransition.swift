@@ -105,6 +105,23 @@ final class DesktopTransition {
         }
     }
 
+    /// Fingers begin to drag the desktop away from workspace `index`.
+    func beginDrag(from index: Int) {
+        let config = PeekSettings.load()
+        guard config.windowSlideEnabled, config.switchStyle == .slide, config[.dragFollow] > 0,
+              let screen = NSScreen.main, let primary = NSScreen.screens.first else { return }
+        let frame = workspaceArea(on: screen)
+        windowSlide.beginDrag(screen: screen,
+                              rect: CGRect(x: frame.minX, y: primary.frame.maxY - frame.maxY, width: frame.width, height: frame.height),
+                              from: index, settings: config)
+    }
+
+    func drag(to cell: CGPoint) { windowSlide.drag(to: cell) }
+    /// `returning`: no switch follows.
+    func endDrag(returning: Bool) { windowSlide.endDrag(returning: returning) }
+    /// Rift went elsewhere during the drag.
+    func dropDrag() { windowSlide.dropDrag() }
+
     func slideTargetCheck() -> (Int) -> Void { windowSlide.targetCheck() }
 
     /// Rift has caught up with the last `prepare`, or failed to.

@@ -38,7 +38,7 @@ For scrolling workspaces, Peek clips windows to the screen. A small accent bar s
 ## What to expect
 
 - Transitions are drawn from **still images** of your windows (ScreenCaptureKit), so video and animations pause while one plays.
-- They play for the neighbour bindings handled by `wsfx-switch`, with or without a window. Jumping to a workspace by number, or from a status bar, updates the map and wallpaper only.
+- They play for the neighbour bindings handled by `wsfx-switch`, with or without a window. `wsfx-switch goto <number>` plays one transition straight to that workspace. A switch made without it, by `rift-cli` or a Rift binding, updates the map and wallpaper only.
 - Only the **main display** is handled. Multiple displays are untested.
 - JankyBorders' window borders are captured with their windows. Other programs' borders are not in the images, and neither are borders on a window being moved or resized along: those appear when the transition ends.
 - While a moved window changes size, its old capture is shown at its own size until a new one arrives.
@@ -110,6 +110,8 @@ If wsfx-peek is not running, `wsfx-switch` still switches, just without effects.
 | `slide.durationMs` | 260 | duration of `slide`, 80–800. 0 replaces all effects with a short fade of the whole desktop |
 | `slide.curve` | `[0.45, 0, 0.25, 1]` | timing of `slide`: cubic bezier control points, as in CSS or Hyprland |
 | `slide.gapPoints` | 96 | wallpaper shown between workspaces in `slide`, 0–800 |
+| `slide.dragFollowPercent` | 100 | how far the desktop goes along with a four-finger drag before release, in `slide`; about 10 only leans that way, 0 moves only the map |
+| `swipe.mode` | `drag` | Command + four fingers: `drag` goes to any workspace and switches on release; `step` switches to the neighbour as soon as the stroke is half a cell long, once per stroke |
 | `<effect>.durationMs`, `<effect>.curve` | | the other effects keep their own timing, in a group named after each |
 | `blinds.slats`, `blinds.direction` | 12, `follow` | 4–30; `follow`, `horizontal` or `vertical` |
 | `circle.origin` | `edge` | `edge` (the side the switch heads for) or `center` |
@@ -127,7 +129,7 @@ If wsfx-peek is not running, `wsfx-switch` still switches, just without effects.
 
 | Program | Role |
 |---|---|
-| `wsfx-switch` | what a key binding runs; passes the direction to wsfx-peek |
+| `wsfx-switch` | what a key binding runs; passes the direction or workspace number to wsfx-peek |
 | `wsfx-peek` | the one resident program: draws the wallpaper, decides the target, plays the slide, shows the map, tells Rift to switch |
 | `wsfx-panel` | the settings panel |
 

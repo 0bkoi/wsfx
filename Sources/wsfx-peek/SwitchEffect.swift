@@ -99,6 +99,18 @@ final class SlideEffect: SwitchEffect {
         motionStart = CACurrentMediaTime()
     }
 
+    /// Column and row, fractional, as drawn right now.
+    var shown: CGPoint { geometry.gridPoint(root.presentation()?.position ?? root.position) }
+
+    /// Puts the camera where the fingers have it, without animating. Returns the workspaces in view.
+    func place(at point: CGPoint) -> Set<Int> {
+        let camera = geometry.camera(at: point)
+        root.removeAnimation(forKey: "camera")
+        motion = nil
+        root.position = camera
+        return geometry.visible(between: camera, camera)
+    }
+
     func reset() {
         root.removeAllAnimations()
         for page in pages.values { page.removeFromSuperlayer() }

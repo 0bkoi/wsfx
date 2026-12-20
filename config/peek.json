@@ -5,11 +5,13 @@
     "durationMs": 260,
     "curve": [0.45, 0, 0.25, 1],
     "gapPoints": 96,
+    "dragFollowPercent": 100,
     "switchLeadMs": 60,
     "startFromOldCapture": 0,
     "transitionMs": 160,
     "transitionDistance": 96
   },
+  "swipe": { "mode": "drag" },
   "overview": {
     "enabled": 1,
     "wallpaper": 1,

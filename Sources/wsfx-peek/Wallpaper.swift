@@ -158,6 +158,15 @@ final class Wallpaper {
         desktop?.travel(points, duration: duration, joining: joining)
     }
 
+    /// Both copies go where the fingers have the camera; a `slide` or `endSlide` follows.
+    func drag(to cell: CGPoint, from index: Int) {
+        if !camera.isSliding { camera.slide(to: index) }
+        let position = placement.position(column: cell.x, row: cell.y)
+        slideCopy.removeAnimation(forKey: "parallax")
+        slideCopy.position = position
+        desktop?.track(position)
+    }
+
     func endSlide() {
         slideCopy.removeAllAnimations()
         if camera.endSlide() { onSlideEnd?() }

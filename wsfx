@@ -8,6 +8,7 @@ usage() {
 usage: wsfx <command>
   start | stop | restart   wallpaper, workspace slide and overview map
   status                   whether it is running, and what it reads
+  goto <number>            switch to a workspace, counted from 1
   wallpaper [image]        change the wallpaper, or print the current one
   toggle-peek              pin or dismiss the workspace overview
   panel                    settings and switch timings
@@ -38,6 +39,7 @@ case $1 in
         off=$(plutil -extract wallpaper.enabled raw -o - "$HOME/.config/wsfx/peek.json" 2>/dev/null) || off=1
         echo "wallpaper: $(wallpaper)$([ "$off" = 0 ] && echo " (off)")"
         echo "run log:   $HOME/Library/Logs/wsfx.log" ;;
+    goto) shift; exec "$root/.build/release/wsfx-switch" goto "$@" ;;
     wallpaper)
         if [ -z "$2" ]; then wallpaper; exit; fi
         [ -f "$2" ] || { echo "not a file: $2" >&2; exit 1; }
