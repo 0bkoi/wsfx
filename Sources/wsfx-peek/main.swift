@@ -165,6 +165,7 @@ func followActive(animated: Bool, then check: ((Int) -> Void)? = nil) {
 wallpaper.onSlideEnd = { followActive(animated: true) }
 
 backend.subscribe {
+    cancelGridDrag()
     // While the dispatcher is switching it reports the end itself; an event then may be for
     // a workspace the presses have already left behind.
     var check: ((Int) -> Void)?
@@ -184,6 +185,7 @@ _ = DistributedNotificationCenter.default().addObserver(
 
 // Posted by the dispatcher (or an outside script) with the target index, before Rift switches.
 let gotoObserver = GotoObserver(count: grid.cols * grid.rows) { index in
+    cancelGridDrag()
     // With the window slide on, the slide starts the wallpaper itself so both leave from the same spot.
     if !PeekSettings.load().windowSlideEnabled { wallpaper.move(to: index, ticket: wallpaper.ticket, animated: true) }
     previewRevision += 1
@@ -238,5 +240,56 @@ func refreshViewport() {
         }
     }
 }
+
+/// A drag only moves the highlight. Workspace events and keyboard navigation
+/// take precedence; discard the rest of a superseded physical gesture.
+private var dragSession: UInt64?
+private var dragOrigin: Int?
+private var dragTimeout: Timer?
+
+func cancelGridDrag() {
+    dragTimeout?.invalidate()
+    dragTimeout = nil
+    guard let origin = dragOrigin else { return }
+    dragOrigin = nil
+    peek.releaseDrag(at: pendingIndex ?? shots.workspaces.first(where: { $0.isActive })?.index ?? origin)
+}
+
+func handleGridDrag(_ sample: GridDrag) {
+    if sample.session != dragSession {
+        cancelGridDrag()
+        dragSession = sample.session
+        guard sample.phase == .move, !dispatcher.busy, pendingIndex == nil,
+              let active = shots.workspaces.first(where: { $0.isActive }) else { return }
+        dragOrigin = active.index
+        previewRevision += 1
+        debugLog("grid drag began at \(active.index)")
+    }
+    guard let origin = dragOrigin else { return }
+    guard !dispatcher.busy, sample.phase != .cancel,
+          let position = sample.position(from: origin, grid: grid, count: shots.workspaces.count) else {
+        cancelGridDrag()
+        return
+    }
+    if sample.phase == .end {
+        dragTimeout?.invalidate()
+        dragTimeout = nil
+        dragOrigin = nil
+        peek.releaseDrag(at: position.target)
+        debugLog("grid drag released \(origin) -> \(position.target)")
+        dispatcher.releaseDrag(from: origin, to: position.target)
+    } else {
+        peek.drag(toColumn: position.x, row: position.y)
+        // Lost final datagrams or a restarting window manager must never commit.
+        if let timer = dragTimeout {
+            timer.fireDate = Date(timeIntervalSinceNow: 10)
+        } else {
+            dragTimeout = Timer.scheduledTimer(withTimeInterval: 10, repeats: false) { _ in cancelGridDrag() }
+        }
+    }
+}
+
+let gridDragReceiver = GridDragReceiver(receive: handleGridDrag)
+if gridDragReceiver == nil { debugLog("grid drag socket unavailable") }
 
 app.run()

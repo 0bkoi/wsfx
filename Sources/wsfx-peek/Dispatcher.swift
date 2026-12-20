@@ -22,6 +22,7 @@ final class Dispatcher {
         /// Take the focused window along.
         let move: Bool
         let accepted: Double
+        var jump: (origin: Int, target: Int)? = nil
     }
 
     private let grid: Grid
@@ -63,6 +64,18 @@ final class Dispatcher {
                               accepted: ProcessInfo.processInfo.systemUptime),
                         waited: info["waited"] as? Int ?? 0)
         }
+    }
+
+    /// Query Rift again before committing. A numeric shortcut during the drag
+    /// invalidates its origin, so we never jump from a stale workspace.
+    func releaseDrag(from: Int, to: Int) {
+        guard !busy, from != to else { return }
+        let dx = to % grid.cols - from % grid.cols
+        let dy = to / grid.cols - from / grid.cols
+        let direction: Direction = abs(dx) >= abs(dy) ? (dx < 0 ? .left : .right) : (dy < 0 ? .up : .down)
+        presses += 1
+        enqueue(Press(number: presses, direction: direction, move: false,
+                      accepted: ProcessInfo.processInfo.systemUptime, jump: (from, to)))
     }
 
     private func accept(_ press: Press, waited: Int) {
@@ -119,7 +132,14 @@ final class Dispatcher {
 
     /// Moves the target by one press and points the animation at it.
     private func step(_ press: Press) {
-        guard let move = queue.press(press.direction, grid: grid, count: workspaces.count) else {
+        let move: (from: Int, to: Int)
+        if let jump = press.jump {
+            guard jump.origin == queue.head, workspaces.contains(where: { $0.index == jump.target }) else { return }
+            move = (jump.origin, jump.target)
+            queue.select(jump.target)
+        } else if let next = queue.press(press.direction, grid: grid, count: workspaces.count) {
+            move = next
+        } else {
             debugLog("edge #\(press.number)")
             bump(press.direction)
             return

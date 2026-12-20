@@ -41,6 +41,9 @@ public struct SwitchQueue {
         return (from, to)
     }
 
+    /// A completed drag has one absolute destination, regardless of distance.
+    public mutating func select(_ target: Int) { wanted = target }
+
     /// The switch to send now, once nothing is in flight. Nil when there is nothing to do,
     /// including when the presses have led back to where Rift already is.
     public mutating func take() -> Int? {

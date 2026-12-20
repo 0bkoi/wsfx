@@ -15,6 +15,7 @@ final class PeekWindow {
     private var cells: [CALayer] = []
     private var tracks: [Int: (rail: CALayer, thumb: CALayer)] = [:]
     private(set) var pinned = false
+    private var dragging = false
     private var fadeOut: DispatchWorkItem?
 
     /// Same aspect as the screen, so thumbnails are not squashed.
@@ -238,7 +239,7 @@ final class PeekWindow {
         updateTracks(workspaces, display: display)
         for (i, l) in cells.enumerated() {
             let active = workspaces.first { $0.index == i }?.isActive == true
-            if active && updateHighlight {
+            if active && updateHighlight && !dragging {
                 slide(highlight, to: l.frame, animated: !highlight.isHidden)
                 highlight.isHidden = false
             }
@@ -274,7 +275,7 @@ final class PeekWindow {
                     windowLayers[win.windowID] = container
                     isNew = true
                 }
-                // Above the highlight, which stays at 0.
+                // Above the resting highlight. During a drag the outline crosses thumbnails.
                 container.zPosition = 1 + (ranks[win.windowID] ?? 0)
                 if let img = picture(of: win.windowID) {
                     container.contents = img
@@ -374,6 +375,30 @@ final class PeekWindow {
         }
     }
 
+    func drag(toColumn col: CGFloat, row: CGFloat) {
+        if !dragging {
+            dragging = true
+            highlight.removeAnimation(forKey: "slide.position")
+            flash()
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        highlight.zPosition = 10001
+        highlight.frame = cells[0].frame.offsetBy(dx: col * (cell.width + gap), dy: -row * (cell.height + gap))
+        highlight.isHidden = false
+        CATransaction.commit()
+    }
+
+    func releaseDrag(at index: Int) {
+        dragging = false
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        highlight.zPosition = 0
+        CATransaction.commit()
+        preview(index: index)
+        if !pinned && !PeekSettings.load()[.peek] { dismiss() }
+    }
+
     /// Optimistic move: the target cell is known before Rift has finished switching.
     func preview(index: Int) {
         guard index >= 0, index < cells.count else { return }
@@ -385,7 +410,7 @@ final class PeekWindow {
     func togglePin() {
         pinned.toggle()
         fadeOut?.cancel()
-        if pinned { flash() } else { dismiss() }
+        if pinned || dragging { flash() } else { dismiss() }
     }
 
     private func dismiss() {
@@ -399,7 +424,7 @@ final class PeekWindow {
     }
 
     private func flash() {
-        guard pinned || PeekSettings.load()[.peek] else { return }
+        guard dragging || pinned || PeekSettings.load()[.peek] else { return }
         applyColors()
         refreshThumbnails()
         if !window.isVisible { rise() }
@@ -407,7 +432,7 @@ final class PeekWindow {
         window.invalidateShadow()
         NSAnimationContext.runAnimationGroup { $0.duration = 0.08; window.animator().alphaValue = 1 }
         fadeOut?.cancel()
-        guard !pinned else { return }
+        guard !pinned && !dragging else { return }
         let work = DispatchWorkItem { [weak self] in self?.dismiss() }
         fadeOut = work
         DispatchQueue.main.asyncAfter(deadline: .now() + hold, execute: work)
