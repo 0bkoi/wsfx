@@ -27,7 +27,9 @@ public extension NumberSetting {
     /// How far the wallpaper is enlarged; the margin is what parallax moves through.
     static let wallpaperZoom = NumberSetting(key: "wallpaperZoomPercent", title: "Zoom (parallax travel)", unit: "%",
                                              range: 100...130, fallback: 112)
-
+    static let particleAmount = NumberSetting(key: "wallpaperParticleAmount", title: "Amount", unit: "%", range: 20...300, fallback: 100)
+    /// Every step redraws the desktop, so this is what particles cost.
+    static let particleRate = NumberSetting(key: "wallpaperParticleRate", title: "Frame rate", unit: "fps", range: 10...60, fallback: 20)
 
     /// The panel's own looks.
     static let panelOpacity = NumberSetting(key: "panelOpacity", title: "Background opacity", unit: "%", range: 10...100, fallback: 55)
@@ -35,7 +37,7 @@ public extension NumberSetting {
 
     static let appearance = [panelOpacity, panelBlur]
     static var all: [NumberSetting] {
-        SwitchStyle.allCases.flatMap { [$0.duration] + $0.numbers } + [switchLead, wallpaperZoom] + appearance
+        SwitchStyle.allCases.flatMap { [$0.duration] + $0.numbers } + [switchLead, wallpaperZoom, particleAmount, particleRate] + appearance
     }
 }
 
@@ -48,8 +50,8 @@ public extension ToggleSetting {
     /// Off, the macOS wallpaper is left alone and the slide draws a capture of it.
     static let wallpaper = ToggleSetting(key: "wallpaperEnabled", title: "wsfx wallpaper", fallback: true)
     static let parallax = ToggleSetting(key: "parallaxEnabled", title: "Wallpaper parallax", fallback: true)
-    /// For a video; an image costs nothing.
-    static let pauseOnBattery = ToggleSetting(key: "wallpaperPauseOnBattery", title: "Pause video on battery")
+    /// For a video or particles; an image alone costs nothing.
+    static let pauseOnBattery = ToggleSetting(key: "wallpaperPauseOnBattery", title: "Pause motion on battery")
 
     /// Start a slide from the last captures however old, and swap in new ones as they
     /// arrive, instead of waiting for a capture when they are older than 2 s.
@@ -83,7 +85,14 @@ public struct ChoiceSetting {
     /// once, one per stroke.
     public static let swipeMode = ChoiceSetting(key: "swipeMode", title: "Swipe", options: [
         ("drag", "Drag anywhere"), ("step", "One step")])
-    public static let all = [blindsDirection, circleOrigin, swipeMode]
+    public static let particles = ChoiceSetting(key: "wallpaperParticles", title: "Particles",
+                                                options: ParticleStyle.allCases.map { ($0.rawValue, $0.rawValue.capitalized) })
+    public static let all = [blindsDirection, circleOrigin, swipeMode, particles]
+}
+
+/// What drifts over the wallpaper.
+public enum ParticleStyle: String, CaseIterable {
+    case off, bubbles, snow, fireflies
 }
 
 /// How a switch is drawn. Each style states its own settings here; the panel shows

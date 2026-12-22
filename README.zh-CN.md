@@ -31,6 +31,8 @@
 
 **壁纸视差**：放大的壁纸随你在网格里的位置平移，用哪种效果都一样。壁纸也可以是视频：静音循环，切换时照常播放。
 
+**粒子**：气泡、雪或萤火虫飘在壁纸上。它们比图片离你近一点，视差时移动得更多。
+
 **调参面板**：置顶的半透明浮窗，选效果和调参数、拖曲线、换壁纸、查看最近几次切换的时间图。各部分都能单独关掉。界面是英文的。
 
 ![调参面板浮在上面，这一段关掉了小地图](docs/panel.gif)
@@ -39,7 +41,7 @@
 
 - 效果是用窗口的**静态截图**画的 (ScreenCaptureKit)，播放期间视频和动画是停住的。
 - 只有交给 `wsfx-switch` 的相邻方向快捷键 (带不带窗口都行) 有效果。数字键直跳、点状态栏切换只更新小地图和壁纸。
-- **视频壁纸**播放时一直耗电。锁屏、息屏、低电量模式、桌面被全屏窗口完全挡住时会暂停，也可以设成用电池时暂停。每秒 30 帧、不超过屏幕分辨率就够了。小地图里显示的是第一帧。
+- **视频壁纸和粒子**动着的时候一直耗电，因为每动一次，桌面和上面的半透明窗口都要重画。粒子的开销主要看帧率，不看数量。锁屏、息屏、低电量模式、桌面被全屏窗口完全挡住时会暂停，也可以设成用电池时暂停。视频每秒 30 帧、不超过屏幕分辨率就够了，小地图里显示的是第一帧。
 - 只处理**主显示器**，多显示器没有测过。
 - JankyBorders 画的窗口边框会和窗口一起截下来。其他程序的边框不在截图里；带窗口移动时，移动和缩放中的窗口也没有边框。这些都在效果结束时才出现。
 - 带走的窗口改变大小时，先按原大小显示旧截图，新截图到了再换上。
@@ -119,7 +121,9 @@ wsfx-peek 没有运行时，`wsfx-switch` 照样切换，只是没有效果。
 | `slide.transitionMs`、`slide.transitionDistance` | 160、96 | `durationMs` 为 0 时的淡出效果；`transitionMs` 填 0 两种过渡都关 |
 | `wallpaper.image` | | 图片或视频的路径，`wsfx wallpaper` 和面板会写它 |
 | `wallpaper.zoomPercent` | 112 | 图片放大比例，100–130。多出来的边就是视差能移动的范围 |
-| `wallpaper.pauseOnBattery` | 0 | 1：用电池时视频壁纸停住 |
+| `wallpaper.particles` | `off` | `off`、`bubbles` 气泡、`snow` 雪、`fireflies` 萤火虫 |
+| `wallpaper.particleAmount`、`wallpaper.particleRate` | 100、20 | 数量，20–300 (百分比)；每秒动多少次，10–60 |
+| `wallpaper.pauseOnBattery` | 0 | 1：用电池时视频和粒子停住 |
 | `overview.highlightSpeed`、`overview.highlightDamping` | 1.45、0.78 | 小地图高亮框的弹簧 |
 | `overview.edgeBumpPoints`、`overview.edgeBumpMs`、`overview.edgePeak` | 10、220、0.35 | 撞到网格边缘时的晃动 |
 | `panel.opacity`、`panel.blur` | 55、12 | 面板自己的外观 |

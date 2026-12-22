@@ -31,6 +31,8 @@ public struct PeekSettings {
         "edgeBumpMs": ("overview", "edgeBumpMs"), "edgePeak": ("overview", "edgePeak"),
         "wallpaperEnabled": ("wallpaper", "enabled"), "wallpaperImage": ("wallpaper", "image"), "parallaxEnabled": ("wallpaper", "parallax"),
         "wallpaperZoomPercent": ("wallpaper", "zoomPercent"), "wallpaperPauseOnBattery": ("wallpaper", "pauseOnBattery"),
+        "wallpaperParticles": ("wallpaper", "particles"), "wallpaperParticleAmount": ("wallpaper", "particleAmount"),
+        "wallpaperParticleRate": ("wallpaper", "particleRate"),
         "accentColor": ("colors", "accent"), "backgroundColor": ("colors", "background"),
         "panelOpacity": ("panel", "opacity"), "panelBlur": ("panel", "blur"),
         "recordWindowMoves": ("debug", "recordWindowMoves"),

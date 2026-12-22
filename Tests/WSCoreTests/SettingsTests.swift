@@ -45,6 +45,12 @@ import Testing
     #expect(!PeekSettings(values: slide.merging(["slideEnabled": 0]) { $1 }).windowSlideEnabled)
 }
 
+@Test func particlesAreOffUnlessAskedFor() {
+    #expect(PeekSettings(values: [:])[.particles] == ParticleStyle.off.rawValue)
+    #expect(PeekSettings(values: ["wallpaperParticles": "confetti"])[.particles] == ParticleStyle.off.rawValue)
+    #expect(PeekSettings(values: PeekSettings.flattened(["wallpaper": ["particles": "snow"]]))[.particles] == "snow")
+}
+
 @Test func stillWallpaperRestsInTheMiddle() {
     var placement = WallpaperPlacement(grid: Grid(cols: 5, rows: 5), screenSize: CGSize(width: 1000, height: 800), scale: 1.25)
     let middle = placement.position(of: 12)

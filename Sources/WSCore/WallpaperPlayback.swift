@@ -1,8 +1,8 @@
 import Foundation
 import UniformTypeIdentifiers
 
-/// Whether a moving wallpaper plays. It stops, on the frame it shows, when nobody can see
-/// it and when power is short.
+/// Whether a video wallpaper and particles move. They stop where they are when nobody can see
+/// them and when power is short.
 public struct WallpaperPlayback: Equatable {
     /// Some of the desktop shows: not all behind a full screen window, for one.
     public var isVisible = true

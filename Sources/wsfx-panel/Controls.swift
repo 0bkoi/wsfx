@@ -126,7 +126,13 @@ struct Controls: View {
                 }
                 Toggle("Parallax", isOn: isOn(.parallax))
                 slider(.wallpaperZoom)
-                if model.wallpaper.map(WallpaperPlayback.isVideo) == true {
+                choice(.particles)
+                let particles = model.choices[ChoiceSetting.particles.key] ?? ChoiceSetting.particles.fallback
+                if particles != ParticleStyle.off.rawValue {
+                    slider(.particleAmount)
+                    slider(.particleRate)
+                }
+                if particles != ParticleStyle.off.rawValue || model.wallpaper.map(WallpaperPlayback.isVideo) == true {
                     Toggle(ToggleSetting.pauseOnBattery.title, isOn: isOn(.pauseOnBattery))
                 }
                 }

@@ -45,7 +45,7 @@ final class Wallpaper {
     private func play(_ state: WallpaperPlayback) {
         guard let canvas, canvas.plays != state.plays else { return }
         canvas.plays = state.plays
-        if path.map(WallpaperPlayback.isVideo) == true { debugLog("wallpaper video \(state.plays ? "plays" : "paused")") }
+        if canvas.hasMotion { debugLog("wallpaper motion \(state.plays ? "plays" : "paused")") }
     }
 
     /// The picture at `path`, the first frame if it is a video. Nil if it cannot be read.
@@ -67,6 +67,7 @@ final class Wallpaper {
         guard settings[.wallpaper], let wanted = settings.wallpaperPath else { return useSystem() }
         let key = "\(wanted) \(scale)"
         if current?.key == key {
+            showParticles(settings)
             rest()
             return
         }
@@ -79,11 +80,17 @@ final class Wallpaper {
         current = Loaded(key: key, scale: scale, image: image)
         use(scale: scale)
         canvas.show(image, video: WallpaperPlayback.isVideo(wanted) ? wanted : nil, placement: placement)
+        showParticles(settings)
         rest()
         if desktop == nil {
             desktop = DesktopWindow(screen: screen, content: canvas.makeView())
             desktop?.onVisibilityChange = { [weak self] in self?.monitor.state.isVisible = $0 }
         }
+    }
+
+    private func showParticles(_ settings: PeekSettings) {
+        canvas?.show(ParticleStyle(rawValue: settings[.particles]) ?? .off,
+                     amount: settings[.particleAmount] / 100, rate: settings[.particleRate], placement: placement)
     }
 
     private func use(scale: CGFloat) {
@@ -102,6 +109,8 @@ final class Wallpaper {
     private func useSystem() {
         if desktop != nil {
             desktop?.close()
+            // The panel alone would show them, for the length of a switch.
+            canvas?.show(.off, amount: 0, rate: 1, placement: placement)
             monitor.state.isVisible = true
             desktop = nil
             path = nil
