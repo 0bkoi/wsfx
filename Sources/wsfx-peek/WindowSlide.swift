@@ -179,10 +179,20 @@ final class WindowSlide {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         var seen = Set<UInt32>()
+        // Columns scrolled off a workspace lie where its neighbour is drawn: a page with
+        // any is cut to the screen. Others keep the shadows that reach past it.
+        var overflowing = Set<Int>()
+        let stage = CGRect(origin: .zero, size: viewport.size)
         let ranks = WindowShots.stackingRanks()
         for (id, m) in members where cells.contains(m.workspace) {
             guard let shot = shots[id] else { continue }
             let rect = live[id] ?? windowRect(tile: m.frame, captured: shot.size)
+            let placed = frame(of: rect)
+            if placed.minX < stage.minX || placed.maxX > stage.maxX {
+                overflowing.insert(m.workspace)
+                // Rift leaves a point of a hidden column showing.
+                if placed.intersection(stage).width <= 3 { continue }
+            }
             seen.insert(id)
             if carried != nil && targetIDs.contains(id) {
                 windowLayers.removeValue(forKey: id)?.removeFromSuperlayer()
@@ -208,6 +218,7 @@ final class WindowSlide {
             layer.frame = frame(of: rect)
             draw(shot, in: layer, shadow: WindowShadow.of(focused: shots.isFocused(id, on: m.workspace)))
         }
+        for index in cells { effect.page(index).masksToBounds = overflowing.contains(index) }
         for (id, layer) in windowLayers where !seen.contains(id) {
             layer.removeFromSuperlayer()
             windowLayers[id] = nil

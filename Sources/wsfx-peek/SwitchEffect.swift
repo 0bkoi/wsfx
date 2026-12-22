@@ -20,7 +20,7 @@ protocol SwitchEffect: AnyObject {
     var root: CALayer { get }
     /// Pages are `pageSize`. Called when the stage is built, not on a turn mid-move.
     func setUp(pageSize: CGSize, settings: PeekSettings)
-    func page(_ index: Int) -> CALayer
+    func page(_ index: Int) -> CALayer   // its bounds are the page, for clipping to
     /// A move from `from` to `to`; while one is under way, a turn from wherever it is now.
     func plan(from: Int, to: Int, continuing: Bool, settings: PeekSettings) -> SwitchPlan
     /// Starts the move last planned. Called inside the transaction that moves the wallpaper.
@@ -44,6 +44,7 @@ final class SlideEffect: SwitchEffect {
     let root = holder()
     private let grid: Grid
     private var geometry: SlideGeometry
+    private var pageSize = CGSize.zero
     private var pages: [Int: CALayer] = [:]
     /// The move planned, the one running, and when that one started.
     private var next: (motion: Motion, path: [CGPoint])?
@@ -56,12 +57,14 @@ final class SlideEffect: SwitchEffect {
     }
 
     func setUp(pageSize: CGSize, settings: PeekSettings) {
+        self.pageSize = pageSize
         geometry = SlideGeometry(grid: grid, pageSize: pageSize, spacing: settings[.slideGap])
     }
 
     func page(_ index: Int) -> CALayer {
         if let page = pages[index] { return page }
         let page = holder()
+        page.bounds.size = pageSize
         page.position = geometry.page(index)
         root.addSublayer(page)
         pages[index] = page
