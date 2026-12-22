@@ -56,18 +56,8 @@ enum DesktopCapture {
         }
         guard icons != nil || !slivers.isEmpty else { return nil }
 
-        let output = pixelSize(area.size, scale: scale)
-        let space = CGDisplayCopyColorSpace(displayID)
-        guard output.width > 0, output.height > 0,
-              let context = CGContext(data: nil, width: Int(output.width), height: Int(output.height),
-                                      bitsPerComponent: 8, bytesPerRow: 0, space: space,
-                                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
-                                          | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
-        /// Where a window at `frame` (top-left based) lands, in the context's pixels.
-        func place(_ frame: CGRect) -> CGRect {
-            CGRect(x: (frame.minX - area.minX) * scale, y: (area.maxY - frame.maxY) * scale,
-                   width: frame.width * scale, height: frame.height * scale)
-        }
+        guard let context = context(for: area, displayID: displayID, scale: scale) else { return nil }
+        func place(_ frame: CGRect) -> CGRect { Self.place(frame, in: area, scale: scale) }
         var drew = false
         if let icons, let image = WindowServer.capture(icons.id, sharp: scale > 1) {
             context.draw(image, in: place(icons.frame))
@@ -82,6 +72,56 @@ enum DesktopCapture {
             drew = true
         }
         return drew ? context.makeImage() : nil
+    }
+
+    /// The desktop widgets as they look over the wallpaper right now, on nothing. They are
+    /// glass: a widget captured alone is flat grey. So the desktop is captured with them on
+    /// it, and cut to their shapes. Nil if there are none.
+    static func widgets(in area: CGRect, displayID: CGDirectDisplayID, scale: CGFloat) async -> CGImage? {
+        // A window list off the main thread stalls it (see `WindowServer`).
+        let windows = await MainActor.run { onScreenWindows() }
+        let owner = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.notificationcenterui").first?.processIdentifier
+        let iconLevel = CGWindowLevelForKey(.desktopIconWindow)
+        var widgets: [(id: CGWindowID, frame: CGRect)] = [], desktop: [CGWindowID] = []
+        for info in windows {
+            // Widgets are just above the icons; notifications are far higher.
+            guard let layer = info[kCGWindowLayer as String] as? Int32, layer <= iconLevel + 10, let id = windowID(info),
+                  let bounds = info[kCGWindowBounds as String] as? [String: Any],
+                  let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { continue }
+            desktop.append(id)
+            if layer >= iconLevel, let owner, info[kCGWindowOwnerPID as String] as? pid_t == owner, frame.intersects(area) {
+                widgets.append((id, frame))
+            }
+        }
+        guard !widgets.isEmpty, let context = context(for: area, displayID: displayID, scale: scale),
+              let picture = WindowServer.composite(desktop, in: area) else { return nil }
+        for widget in widgets {
+            guard let shape = WindowServer.capture(widget.id, sharp: scale > 1) else { continue }
+            let target = place(widget.frame, in: area, scale: scale)
+            context.saveGState()
+            context.clip(to: target)
+            context.draw(shape, in: target)
+            // Takes the shape's alpha and none of its colour.
+            context.setBlendMode(.sourceAtop)
+            context.draw(picture, in: CGRect(x: 0, y: 0, width: context.width, height: context.height))
+            context.restoreGState()
+        }
+        return context.makeImage()
+    }
+
+    private static func context(for area: CGRect, displayID: CGDirectDisplayID, scale: CGFloat) -> CGContext? {
+        let output = pixelSize(area.size, scale: scale)
+        guard output.width > 0, output.height > 0 else { return nil }
+        return CGContext(data: nil, width: Int(output.width), height: Int(output.height),
+                         bitsPerComponent: 8, bytesPerRow: 0, space: CGDisplayCopyColorSpace(displayID),
+                         bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue
+                             | CGBitmapInfo.byteOrder32Little.rawValue)
+    }
+
+    /// Where a window at `frame` (top-left based) lands in the context for `area`, in pixels.
+    private static func place(_ frame: CGRect, in area: CGRect, scale: CGFloat) -> CGRect {
+        CGRect(x: (frame.minX - area.minX) * scale, y: (area.maxY - frame.maxY) * scale,
+               width: frame.width * scale, height: frame.height * scale)
     }
 
     private static func onScreenWindows() -> [[String: Any]] {

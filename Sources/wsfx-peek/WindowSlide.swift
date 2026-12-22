@@ -6,7 +6,7 @@ import WSCore
 /// page per workspace with its windows' last captures, hands the pages to a `SwitchEffect`
 /// to move, and gives the screen back once Rift's real windows are in place.
 ///
-/// The panel draws the whole scene — wallpaper, desktop icons, then window captures —
+/// The panel draws the whole scene — wallpaper, desktop icons and widgets, then window captures —
 /// so it replaces the real windows in one step and hands back in one step. Splitting
 /// that across two windows doubled every shadow while both were up. It reaches the
 /// screen's edges (the Dock stays above it): whatever of the real screen showed beside
@@ -23,6 +23,9 @@ final class WindowSlide {
     private let backdrop = CALayer()
     private let iconLayer = CALayer()
     private var icons: (area: CGRect, image: CGImage?)?
+    private let widgetLayer = CALayer()
+    private var widgets: (area: CGRect, image: CGImage?)?
+    private var refreshingWidgets = false
     private let wallpaper: Wallpaper
     private var effect: SwitchEffect
     private var style = SwitchStyle.slide
@@ -81,14 +84,15 @@ final class WindowSlide {
         view.wantsLayer = true
         view.layer?.masksToBounds = true
         if let view = wallpaper.makeView() { backdrop.addSublayer(view) }
-        for layer in [backdrop, iconLayer, effect.root] {
+        for layer in [backdrop, iconLayer, widgetLayer, effect.root] {
             layer.actions = ["position": NSNull(), "bounds": NSNull(), "contents": NSNull(), "sublayers": NSNull()]
             view.layer?.addSublayer(layer)
         }
         panel.contentView = view
         if let screen = NSScreen.main, let primary = NSScreen.screens.first {
-            refreshIcons(in: coverage(of: screen, below: workspaceArea(on: screen).maxY, primary: primary).crop,
-                         on: screen)
+            let area = coverage(of: screen, below: workspaceArea(on: screen).maxY, primary: primary).crop
+            refreshIcons(in: area, on: screen)
+            refreshWidgets(in: area, on: screen)
         }
         shots.onUpdate.append { [weak self] _ in
             guard let self, self.visible else { return }
@@ -125,6 +129,21 @@ final class WindowSlide {
             let image = await DesktopCapture.iconsAndSlivers(in: area, displayID: displayID, scale: scale)
             self?.icons = (area, image)
             self?.refreshingIcons = false
+        }
+    }
+
+    /// Widgets change by themselves, a clock for one, and the wallpaper shows through them.
+    /// So the last picture only starts a slide, and one taken now replaces it.
+    private func refreshWidgets(in area: CGRect, on screen: NSScreen) {
+        guard !refreshingWidgets, let displayID = DesktopCapture.displayID(for: screen) else { return }
+        refreshingWidgets = true
+        let scale = screen.backingScaleFactor
+        Task(priority: .userInitiated) { @MainActor [weak self] in
+            let image = await DesktopCapture.widgets(in: area, displayID: displayID, scale: scale)
+            guard let self else { return }
+            self.refreshingWidgets = false
+            self.widgets = (area, image)
+            if area == self.crop { self.widgetLayer.contents = image }
         }
     }
 
@@ -335,7 +354,11 @@ final class WindowSlide {
         iconLayer.frame = CGRect(origin: .zero, size: viewport.size)
         iconLayer.contentsScale = screen.backingScaleFactor
         iconLayer.contents = icons.flatMap { $0.area == crop ? $0.image : nil }
+        widgetLayer.frame = iconLayer.frame
+        widgetLayer.contentsScale = screen.backingScaleFactor
+        widgetLayer.contents = widgets.flatMap { $0.area == crop ? $0.image : nil }
         CATransaction.commit()
+        refreshWidgets(in: crop, on: screen)
         return true
     }
 
@@ -410,7 +433,14 @@ final class WindowSlide {
             // Finder and parked-edge updates are for the next slide. Let the keypress
             // finish before asking WindowServer for two more high-resolution images.
             DispatchQueue.main.asyncAfter(deadline: .now() + duration + 0.5) {
-                if self.begunAt == began && !self.visible { self.refreshIcons(in: covering, on: screen) }
+                guard self.begunAt == began, !self.visible else { return }
+                self.refreshIcons(in: covering, on: screen)
+                self.refreshWidgets(in: covering, on: screen)
+            }
+            // Once more with the wallpaper about where it stops, so that nothing changes
+            // when the real ones show again.
+            DispatchQueue.main.asyncAfter(deadline: .now() + duration * 0.8) {
+                if self.token == id { self.refreshWidgets(in: covering, on: screen) }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + duration) { self.finishIfDone(id) }
         }

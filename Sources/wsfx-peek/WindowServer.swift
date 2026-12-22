@@ -77,6 +77,18 @@ enum WindowServer {
         return images?.first
     }
 
+    /// The part of the screen in `area` (top-left based) with only these windows on it, at
+    /// backing scale. Unlike `capture`, glass shows what is behind it. Synchronous, 15-45 ms.
+    static func composite(_ ids: [UInt32], in area: CGRect) -> CGImage? {
+        var raw = ids.map { UnsafeRawPointer(bitPattern: UInt($0)) }
+        guard let compositeWindows, let list = CFArrayCreate(nil, &raw, raw.count, nil) else { return nil }
+        return compositeWindows(area, list, CGWindowImageOption.bestResolution.rawValue)?.takeRetainedValue()
+    }
+    // Public, but no longer in the macOS 15 SDK.
+    private typealias Composite = @convention(c) (CGRect, CFArray, UInt32) -> Unmanaged<CGImage>?
+    private static let compositeWindows = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImageFromArray")
+        .map { unsafeBitCast($0, to: Composite.self) }
+
     /// The process that owns window `id`.
     static func owner(_ id: UInt32) -> pid_t? {
         guard let connection, let getOwner, let getConnectionPID else { return nil }
