@@ -27,6 +27,9 @@ enum WindowServer {
     private static let captureWindows = symbol("SLSHWCaptureWindowList", Capture.self)
     private static let getOwner = symbol("SLSGetWindowOwner", Owner.self)
     private static let getConnectionPID = symbol("SLSConnectionGetPID", ConnectionPID.self)
+    private typealias MainConnection = @convention(c) () -> Int32
+    /// The connection this process's own windows are on.
+    static let mainConnection = symbol("SLSMainConnectionID", MainConnection.self)?()
     private static let connection: Int32? = {
         var id: Int32 = 0
         guard let make = symbol("SLSNewConnection", NewConnection.self), make(0, &id) == 0 else { return nil }

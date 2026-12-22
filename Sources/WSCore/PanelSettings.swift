@@ -48,6 +48,8 @@ public extension ToggleSetting {
     /// Off, the macOS wallpaper is left alone and the slide draws a capture of it.
     static let wallpaper = ToggleSetting(key: "wallpaperEnabled", title: "wsfx wallpaper", fallback: true)
     static let parallax = ToggleSetting(key: "parallaxEnabled", title: "Wallpaper parallax", fallback: true)
+    /// For a video; an image costs nothing.
+    static let pauseOnBattery = ToggleSetting(key: "wallpaperPauseOnBattery", title: "Pause video on battery")
 
     /// Start a slide from the last captures however old, and swap in new ones as they
     /// arrive, instead of waiting for a capture when they are older than 2 s.
@@ -55,7 +57,7 @@ public extension ToggleSetting {
     /// Log where real windows move around each switch, for chasing flicker.
     static let recordWindowMoves = ToggleSetting(key: "recordWindowMoves", title: "Record window moves (flicker)")
 
-    static let all = [slide, peek, peekWallpaper, wallpaper, parallax, startFromOldCapture, recordWindowMoves]
+    static let all = [slide, peek, peekWallpaper, wallpaper, parallax, pauseOnBattery, startFromOldCapture, recordWindowMoves]
 }
 
 /// Control points of the slide's cubic bezier, edited by dragging in the panel.

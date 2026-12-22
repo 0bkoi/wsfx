@@ -29,7 +29,7 @@
 
 **总览小地图**：每次切换弹出整张网格和窗口缩略图，撞到边界时晃一下。
 
-**壁纸视差**：放大的壁纸随你在网格里的位置平移，用哪种效果都一样。
+**壁纸视差**：放大的壁纸随你在网格里的位置平移，用哪种效果都一样。壁纸也可以是视频：静音循环，切换时照常播放。
 
 **调参面板**：置顶的半透明浮窗，选效果和调参数、拖曲线、换壁纸、查看最近几次切换的时间图。各部分都能单独关掉。界面是英文的。
 
@@ -39,11 +39,12 @@
 
 - 效果是用窗口的**静态截图**画的 (ScreenCaptureKit)，播放期间视频和动画是停住的。
 - 只有交给 `wsfx-switch` 的相邻方向快捷键 (带不带窗口都行) 有效果。数字键直跳、点状态栏切换只更新小地图和壁纸。
+- **视频壁纸**播放时一直耗电。锁屏、息屏、低电量模式、桌面被全屏窗口完全挡住时会暂停，也可以设成用电池时暂停。每秒 30 帧、不超过屏幕分辨率就够了。小地图里显示的是第一帧。
 - 只处理**主显示器**，多显示器没有测过。
 - JankyBorders 画的窗口边框会和窗口一起截下来。其他程序的边框不在截图里；带窗口移动时，移动和缩放中的窗口也没有边框。这些都在效果结束时才出现。
 - 带走的窗口改变大小时，先按原大小显示旧截图，新截图到了再换上。
 - Rift 0.8.7 及以前：带着窗口走之后，留下的窗口要等你回到那个工作区才改尺寸。上游已修复 ([rift#726](https://github.com/acsandmann/rift/pull/726))，之后的版本才包含。
-- 用到了 **SkyLight 私有接口** (读取窗口位置、面板模糊)，macOS 更新后可能失效。
+- 用到了 **SkyLight 和 Core Animation 的私有接口** (读取窗口位置、面板模糊、让两个窗口显示同一份壁纸)，macOS 更新后可能失效。
 - 只在一台机器上开发和测试过：Apple Silicon、macOS 15.7、Rift 0.8.5 的一个分支。只用到 `rift-cli query workspaces`、`execute workspace switch`、`execute workspace move-window` 和 `subscribe`。
 
 ## 安装
@@ -90,7 +91,7 @@ wsfx-peek 没有运行时，`wsfx-switch` 照样切换，只是没有效果。
 |---|---|
 | `wsfx start` / `stop` / `restart` | 壁纸、滑动和小地图 |
 | `wsfx status` | 是否在运行，读的是哪些文件 |
-| `wsfx wallpaper [图片]` | 换壁纸；不带图片时显示当前这张 |
+| `wsfx wallpaper [文件]` | 换壁纸，图片或视频 (`.mp4`、`.mov`)；不带文件时显示当前这张 |
 | `wsfx toggle-peek` | 固定或收起工作区概览，原有切换键始终可用。关闭自动预览后仍可手动打开。 |
 | `wsfx panel` | 打开调参面板 |
 | `wsfx log` | 列出运行记录里最近的异常 |
@@ -116,8 +117,9 @@ wsfx-peek 没有运行时，`wsfx-switch` 照样切换，只是没有效果。
 | `slide.switchLeadMs` | 60 | 画面先动多久再让 Rift 切换，0–250 |
 | `slide.startFromOldCapture` | 0 | 1：不等新截图。停顿后再切会快一些（测试机上约 0.1 秒），但新图到达时内容可能跳一下 |
 | `slide.transitionMs`、`slide.transitionDistance` | 160、96 | `durationMs` 为 0 时的淡出效果；`transitionMs` 填 0 两种过渡都关 |
-| `wallpaper.image` | | 图片路径，`wsfx wallpaper` 和面板会写它 |
+| `wallpaper.image` | | 图片或视频的路径，`wsfx wallpaper` 和面板会写它 |
 | `wallpaper.zoomPercent` | 112 | 图片放大比例，100–130。多出来的边就是视差能移动的范围 |
+| `wallpaper.pauseOnBattery` | 0 | 1：用电池时视频壁纸停住 |
 | `overview.highlightSpeed`、`overview.highlightDamping` | 1.45、0.78 | 小地图高亮框的弹簧 |
 | `overview.edgeBumpPoints`、`overview.edgeBumpMs`、`overview.edgePeak` | 10、220、0.35 | 撞到网格边缘时的晃动 |
 | `panel.opacity`、`panel.blur` | 55、12 | 面板自己的外观 |

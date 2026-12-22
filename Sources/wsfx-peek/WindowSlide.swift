@@ -19,7 +19,7 @@ final class WindowSlide {
     private let panel: NSPanel
     private let shots: WindowShots
     private let recorder = SwitchRecorder()
-    /// Screen-sized frame holding the wallpaper's copy for this panel.
+    /// Screen-sized frame holding this panel's view of the wallpaper.
     private let backdrop = CALayer()
     private let iconLayer = CALayer()
     private var icons: (area: CGRect, image: CGImage?)?
@@ -80,7 +80,7 @@ final class WindowSlide {
         let view = NSView()
         view.wantsLayer = true
         view.layer?.masksToBounds = true
-        backdrop.addSublayer(wallpaper.slideCopy)
+        if let view = wallpaper.makeView() { backdrop.addSublayer(view) }
         for layer in [backdrop, iconLayer, effect.root] {
             layer.actions = ["position": NSNull(), "bounds": NSNull(), "contents": NSNull(), "sublayers": NSNull()]
             view.layer?.addSublayer(layer)

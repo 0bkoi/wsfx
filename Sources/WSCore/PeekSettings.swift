@@ -30,7 +30,7 @@ public struct PeekSettings {
         "dampingRatio": ("overview", "highlightDamping"), "edgeBumpPoints": ("overview", "edgeBumpPoints"),
         "edgeBumpMs": ("overview", "edgeBumpMs"), "edgePeak": ("overview", "edgePeak"),
         "wallpaperEnabled": ("wallpaper", "enabled"), "wallpaperImage": ("wallpaper", "image"), "parallaxEnabled": ("wallpaper", "parallax"),
-        "wallpaperZoomPercent": ("wallpaper", "zoomPercent"),
+        "wallpaperZoomPercent": ("wallpaper", "zoomPercent"), "wallpaperPauseOnBattery": ("wallpaper", "pauseOnBattery"),
         "accentColor": ("colors", "accent"), "backgroundColor": ("colors", "background"),
         "panelOpacity": ("panel", "opacity"), "panelBlur": ("panel", "blur"),
         "recordWindowMoves": ("debug", "recordWindowMoves"),

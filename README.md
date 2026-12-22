@@ -29,7 +29,7 @@ For scrolling workspaces, Peek clips windows to the screen. A small accent bar s
 
 **Overview map.** The whole grid with window thumbnails appears on every change and nudges when you push past an edge.
 
-**Parallax wallpaper.** An enlarged picture shifts with your position on the grid, whatever the transition.
+**Parallax wallpaper.** An enlarged picture shifts with your position on the grid, whatever the transition. The picture can be a video: it repeats without sound and keeps playing during a switch.
 
 **A settings panel.** A floating translucent panel: pick an effect and tune it, drag the curve, choose the wallpaper, and see a timing chart of recent switches. Each part can be turned off.
 
@@ -39,11 +39,12 @@ For scrolling workspaces, Peek clips windows to the screen. A small accent bar s
 
 - Transitions are drawn from **still images** of your windows (ScreenCaptureKit), so video and animations pause while one plays.
 - They play for the neighbour bindings handled by `wsfx-switch`, with or without a window. `wsfx-switch goto <number>` plays one transition straight to that workspace. A switch made without it, by `rift-cli` or a Rift binding, updates the map and wallpaper only.
+- A **video wallpaper** uses power all the time it plays. It pauses while the screen is locked or asleep, in Low Power Mode and when a full screen window hides the desktop, and on battery if you ask for it. 30 frames per second and no more than the screen's resolution are enough. The overview map shows its first frame.
 - Only the **main display** is handled. Multiple displays are untested.
 - JankyBorders' window borders are captured with their windows. Other programs' borders are not in the images, and neither are borders on a window being moved or resized along: those appear when the transition ends.
 - While a moved window changes size, its old capture is shown at its own size until a new one arrives.
 - With Rift up to 0.8.7, windows left behind by a move-and-follow are only resized when you return to their workspace. This is fixed upstream ([rift#726](https://github.com/acsandmann/rift/pull/726)), for releases after those.
-- It uses **private SkyLight calls** (window positions, panel blur), which a macOS update may break.
+- It uses **private SkyLight and Core Animation calls** (window positions, panel blur, one wallpaper shown in two windows), which a macOS update may break.
 - Developed and tested on one machine: macOS 15.7 on Apple Silicon, with a fork of Rift 0.8.5. Only `rift-cli query workspaces`, `execute workspace switch`, `execute workspace move-window` and `subscribe` are used.
 
 ## Install
@@ -90,7 +91,7 @@ If wsfx-peek is not running, `wsfx-switch` still switches, just without effects.
 |---|---|
 | `wsfx start` / `stop` / `restart` | wallpaper, slide and overview map |
 | `wsfx status` | whether it is running, and which files it reads |
-| `wsfx wallpaper [image]` | change the wallpaper, or print the current one |
+| `wsfx wallpaper [file]` | change the wallpaper, an image or a video (`.mp4`, `.mov`), or print the current one |
 | `wsfx toggle-peek` | Pin or dismiss the overview. Workspace keys keep working. This also works with automatic previews disabled. |
 | `wsfx panel` | open the settings panel |
 | `wsfx log` | recent anomalies from the run log |
@@ -118,8 +119,9 @@ If wsfx-peek is not running, `wsfx-switch` still switches, just without effects.
 | `slide.switchLeadMs` | 60 | head start of the picture before Rift switches underneath, 0–250 |
 | `slide.startFromOldCapture` | 0 | 1: never wait for a fresh capture. Starts sooner after a pause (about 0.1 s on the test machine), but content may jump as the new image arrives |
 | `slide.transitionMs`, `slide.transitionDistance` | 160, 96 | the fade used when `durationMs` is 0; `transitionMs` 0 disables both transitions |
-| `wallpaper.image` | | path of the picture; `wsfx wallpaper` and the panel write it |
+| `wallpaper.image` | | path of the image or video; `wsfx wallpaper` and the panel write it |
 | `wallpaper.zoomPercent` | 112 | how far the picture is enlarged, 100–130. The margin is what parallax moves through |
+| `wallpaper.pauseOnBattery` | 0 | 1: a video wallpaper stands still on battery |
 | `overview.highlightSpeed`, `overview.highlightDamping` | 1.45, 0.78 | spring of the highlight on the overview map |
 | `overview.edgeBumpPoints`, `overview.edgeBumpMs`, `overview.edgePeak` | 10, 220, 0.35 | the nudge at the edge of the grid |
 | `panel.opacity`, `panel.blur` | 55, 12 | the panel's own looks |

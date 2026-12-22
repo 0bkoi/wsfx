@@ -81,7 +81,7 @@ struct Controls: View {
 
     private func chooseWallpaper() {
         let dialog = NSOpenPanel()
-        dialog.allowedContentTypes = [.image]
+        dialog.allowedContentTypes = [.image, .movie]
         dialog.directoryURL = model.wallpaper.map { URL(fileURLWithPath: $0).deletingLastPathComponent() }
         dialog.level = .modalPanel   // above the floating settings panel
         NSApp.activate(ignoringOtherApps: true)
@@ -119,13 +119,16 @@ struct Controls: View {
                 }
                 Group {
                 HStack {
-                    Text(model.wallpaper.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "No image")
+                    Text(model.wallpaper.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "No picture")
                         .lineLimit(1).truncationMode(.middle)
                     Spacer()
                     Button("Choose…") { chooseWallpaper() }
                 }
                 Toggle("Parallax", isOn: isOn(.parallax))
                 slider(.wallpaperZoom)
+                if model.wallpaper.map(WallpaperPlayback.isVideo) == true {
+                    Toggle(ToggleSetting.pauseOnBattery.title, isOn: isOn(.pauseOnBattery))
+                }
                 }
                 .disabled(!own)
             }

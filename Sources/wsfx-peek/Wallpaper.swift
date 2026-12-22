@@ -1,10 +1,11 @@
 import AppKit
 import WSCore
 
-/// The wallpaper, everywhere it moves: the desktop window, and the copy the window slide
-/// draws inside its own panel. Both are placed here from one camera, so they cannot part.
-/// The overview draws still pictures from `current`. With the wsfx wallpaper off, or none
-/// chosen, there is no desktop window and the image is a capture of the macOS wallpaper.
+/// The wallpaper: which picture, and where the camera has it. It is drawn once, on a
+/// canvas that the desktop window and the window slide's panel both show. The overview
+/// draws still pictures from `current`. With the wsfx wallpaper off, or none chosen, there
+/// is no desktop window and the picture is a capture of the macOS wallpaper. A video plays
+/// on the canvas, and `current` has its first frame.
 final class Wallpaper {
     struct Loaded {
         let key: String
@@ -13,18 +14,19 @@ final class Wallpaper {
     }
 
     private(set) var current: Loaded?
-    /// The window slide's copy, screen sized; it only has to be put in the slide's panel.
-    let slideCopy = CALayer()
     /// A slide has let go: ask Rift where we are.
     var onSlideEnd: (() -> Void)?
     /// Take this before asking Rift, and hand it back to `move` with the answer.
     var ticket: Int { camera.ticket }
     private let screen: NSScreen
     private let grid: Grid
-    private var desktop: DesktopPresentation?
+    /// Nil only if macOS no longer has what `SharedLayer` needs; there is no wallpaper then,
+    /// and no slide.
+    private let canvas: WallpaperCanvas?
+    private var desktop: DesktopWindow?
+    private let monitor = PlaybackMonitor()
     private var camera = WallpaperCamera()
     private var placement: WallpaperPlacement
-    private var slideCopyKey: String?
     private var path: String?                       // of the image on the desktop window
     private var systemCapture = Date.distantPast
     private var captures = 0
@@ -33,16 +35,34 @@ final class Wallpaper {
         self.screen = screen
         self.grid = grid
         placement = WallpaperPlacement(grid: grid, screenSize: screen.frame.size, scale: 1)
-        slideCopy.actions = ["position": NSNull(), "bounds": NSNull(), "contents": NSNull()]
+        canvas = WallpaperCanvas(size: screen.frame.size, backingScale: screen.backingScaleFactor)
+        if canvas == nil { debugLog("no wallpaper: this macOS cannot share a layer between windows") }
+        monitor.onChange = { [weak self] in self?.play($0) }
+        play(monitor.state)
         reload()
-        prepareSlide()
     }
+
+    private func play(_ state: WallpaperPlayback) {
+        guard let canvas, canvas.plays != state.plays else { return }
+        canvas.plays = state.plays
+        if path.map(WallpaperPlayback.isVideo) == true { debugLog("wallpaper video \(state.plays ? "plays" : "paused")") }
+    }
+
+    /// The picture at `path`, the first frame if it is a video. Nil if it cannot be read.
+    static func still(_ path: String) -> NSImage? {
+        WallpaperPlayback.isVideo(path) ? WallpaperVideo.firstFrame(of: path) : NSImage(contentsOfFile: path)
+    }
+
+    /// Shows the wallpaper as the screen has it, wherever the layer is put.
+    func makeView() -> CALayer? { canvas?.makeView() }
 
     /// Takes up the switches, image and zoom from the settings. Cheap when nothing changed.
     /// An image that cannot be read leaves the previous one.
     func reload() {
+        guard let canvas else { return }
         let settings = PeekSettings.load()
         placement.moves = settings[.parallax]
+        monitor.state.pausesOnBattery = settings[.pauseOnBattery]
         let scale = CGFloat(settings[.wallpaperZoom] / 100)
         guard settings[.wallpaper], let wanted = settings.wallpaperPath else { return useSystem() }
         let key = "\(wanted) \(scale)"
@@ -50,7 +70,7 @@ final class Wallpaper {
             rest()
             return
         }
-        guard let image = path == wanted ? current?.image : NSImage(contentsOfFile: wanted) else {
+        guard let image = path == wanted ? current?.image : Wallpaper.still(wanted) else {
             debugLog("wallpaper unreadable: \(wanted)")
             if desktop == nil { useSystem() }
             return
@@ -58,12 +78,11 @@ final class Wallpaper {
         path = wanted
         current = Loaded(key: key, scale: scale, image: image)
         use(scale: scale)
-        if let desktop {
-            desktop.show(image, placement: placement)
-            rest()
-        } else {
-            desktop = DesktopPresentation(screen: screen, image: image, placement: placement,
-                                          at: placement.position(of: camera.index))
+        canvas.show(image, video: WallpaperPlayback.isVideo(wanted) ? wanted : nil, placement: placement)
+        rest()
+        if desktop == nil {
+            desktop = DesktopWindow(screen: screen, content: canvas.makeView())
+            desktop?.onVisibilityChange = { [weak self] in self?.monitor.state.isVisible = $0 }
         }
     }
 
@@ -73,9 +92,9 @@ final class Wallpaper {
         placement.moves = moves
     }
 
-    /// Puts the desktop where it belongs, for changed settings. A slide is left to finish.
+    /// Puts the picture where it belongs, for changed settings. A slide is left to finish.
     private func rest() {
-        if !camera.isSliding { desktop?.place(at: placement.position(of: camera.index)) }
+        if !camera.isSliding { canvas?.place(at: placement.position(of: camera.index)) }
     }
 
     /// The macOS wallpaper can change at any time without telling anyone, so it is captured
@@ -83,6 +102,7 @@ final class Wallpaper {
     private func useSystem() {
         if desktop != nil {
             desktop?.close()
+            monitor.state.isVisible = true
             desktop = nil
             path = nil
             current = nil
@@ -101,8 +121,11 @@ final class Wallpaper {
                 return
             }
             self.captures += 1
-            self.current = Loaded(key: "system \(self.captures)", scale: 1, image: NSImage(cgImage: image, size: size))
+            let picture = NSImage(cgImage: image, size: size)
+            self.current = Loaded(key: "system \(self.captures)", scale: 1, image: picture)
             self.use(scale: 1)
+            self.canvas?.show(picture, placement: self.placement)
+            self.rest()
         }
     }
 
@@ -124,21 +147,13 @@ final class Wallpaper {
         guard camera.report(index, ticket: ticket) else { return }
         placement.moves = PeekSettings.load()[.parallax]
         let target = placement.position(of: index)
-        if animated { desktop?.spring(to: target) } else { desktop?.place(at: target) }
+        if animated { canvas?.spring(to: target) } else { canvas?.place(at: target) }
     }
 
-    /// Brings the slide's copy up to date. False if there is no image to draw yet.
-    @discardableResult
+    /// Takes up the parallax setting. False if there is no picture to draw yet.
     func prepareSlide() -> Bool {
-        guard let current else { return false }
+        guard current != nil else { return false }
         placement.moves = PeekSettings.load()[.parallax]
-        if current.key != slideCopyKey {
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            placement.configure(slideCopy, image: current.image, backingScale: screen.backingScaleFactor)
-            CATransaction.commit()
-            slideCopyKey = current.key
-        }
         return true
     }
 
@@ -147,28 +162,18 @@ final class Wallpaper {
     /// animates the windows: everything then starts on the same frame.
     func slide(to index: Int, through cells: [CGPoint], duration: Double) {
         let points = cells.map { placement.position(column: $0.x, row: $0.y) }
-        guard let target = points.last else { return }
         let joining = !camera.isSliding
         camera.slide(to: index)
-        slideCopy.position = target
-        let animation = CAKeyframeAnimation(keyPath: "position")
-        animation.values = points.map { NSValue(point: $0) }
-        animation.duration = duration
-        slideCopy.add(animation, forKey: "parallax")
-        desktop?.travel(points, duration: duration, joining: joining)
+        canvas?.travel(points, duration: duration, joining: joining)
     }
 
-    /// Both copies go where the fingers have the camera; a `slide` or `endSlide` follows.
+    /// The picture goes where the fingers have the camera; a `slide` or `endSlide` follows.
     func drag(to cell: CGPoint, from index: Int) {
         if !camera.isSliding { camera.slide(to: index) }
-        let position = placement.position(column: cell.x, row: cell.y)
-        slideCopy.removeAnimation(forKey: "parallax")
-        slideCopy.position = position
-        desktop?.track(position)
+        canvas?.track(placement.position(column: cell.x, row: cell.y))
     }
 
     func endSlide() {
-        slideCopy.removeAllAnimations()
         if camera.endSlide() { onSlideEnd?() }
     }
 }

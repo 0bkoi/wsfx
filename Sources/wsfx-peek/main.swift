@@ -5,11 +5,11 @@ import WSCore
 // The resident program: the wallpaper and its parallax, the workspace slide, and a brief
 // overview of the grid on every switch, like OverviewPeek.qml on Hyprland.
 // usage: wsfx-peek [--hold 0.8]
-//        wsfx-peek --set-wallpaper <image>   write it to the settings and exit
+//        wsfx-peek --set-wallpaper <file>    write it to the settings and exit
 if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--set-wallpaper" {
     let path = URL(fileURLWithPath: CommandLine.arguments[2]).path
-    guard NSImage(contentsOfFile: path) != nil else {
-        FileHandle.standardError.write(Data("not an image: \(path)\n".utf8))
+    guard Wallpaper.still(path) != nil else {
+        FileHandle.standardError.write(Data("not an image or video: \(path)\n".utf8))
         exit(1)
     }
     guard (try? PeekSettings.save(["wallpaperImage": path, "wallpaperEnabled": 1])) == true else {
