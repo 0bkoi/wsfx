@@ -52,7 +52,11 @@ enum DesktopCapture {
             let tolerance: CGFloat = isBorder ? 16 : 1
             let atRight = abs(frame.minX - area.maxX) <= tolerance && frame.maxX > area.maxX
             let atLeft = abs(frame.maxX - area.minX) <= tolerance && frame.minX < area.minX
-            if layer == 0 && (atRight || atLeft) { slivers.append((id, frame, isBorder)) }
+            // Parked windows sit in a bottom corner on every workspace. A column scrolled off
+            // the side shows its whole height, and only on its own workspace: kept, it would
+            // be a pale line down the edge of the next one.
+            let inCorner = area.maxY - frame.minY <= 64
+            if layer == 0 && inCorner && (atRight || atLeft) { slivers.append((id, frame, isBorder)) }
         }
         guard icons != nil || !slivers.isEmpty else { return nil }
 
