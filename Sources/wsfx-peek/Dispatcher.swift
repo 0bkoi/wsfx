@@ -183,7 +183,11 @@ final class Dispatcher {
 
     /// The window taken along is drawn on its own, not as part of either workspace.
     private func windows(_ index: Int) -> [UInt32] {
-        workspaces.first { $0.index == index }?.windows.map(\.windowID).filter { $0 != 0 && $0 != carried } ?? []
+        guard let workspace = workspaces.first(where: { $0.index == index }) else { return [] }
+        guard let screen = NSScreen.screens.first else {
+            return workspace.windows.map(\.windowID).filter { $0 != 0 && $0 != carried }
+        }
+        return onScreenWindows(in: workspace, on: CGRect(origin: .zero, size: screen.frame.size), excluding: carried)
     }
 
     private func ready(_ id: UUID) {

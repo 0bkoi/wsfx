@@ -543,7 +543,11 @@ final class WindowSlide {
     }
 
     private func windowIDs(on workspaces: Set<Int>) -> [UInt32] {
-        shots.workspaces.filter { workspaces.contains($0.index) }.flatMap { $0.windows.map(\.windowID) }.filter { $0 != 0 }
+        let screen = NSScreen.screens.first.map { CGRect(origin: .zero, size: $0.frame.size) }
+        return shots.workspaces.filter { workspaces.contains($0.index) }.flatMap { workspace -> [UInt32] in
+            screen.map { onScreenWindows(in: workspace, on: $0) }
+                ?? workspace.windows.map(\.windowID).filter { $0 != 0 }
+        }
     }
 
     private func pickUp(from cell: CGPoint) {
